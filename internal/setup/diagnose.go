@@ -50,6 +50,7 @@ func (env Environment) Program(name string) string {
 	return ""
 }
 func Probe(ctx context.Context, path string, live bool) (string, error) {
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
 	child := exec.CommandContext(ctx, path, "serve")
@@ -77,7 +78,7 @@ func Probe(ctx context.Context, path string, live bool) (string, error) {
 	if len(list.Tools) != len(sap.VisibleTools()) {
 		return "", fmt.Errorf("工具数量不一致")
 	}
-	report := fmt.Sprintf("MCP 本机握手通过，%d 项工具。", len(names))
+	report := fmt.Sprintf("MCP 本机握手通过，%d 项工具，耗时 %d 毫秒。", len(names), time.Since(start).Milliseconds())
 	if !live {
 		return report, nil
 	}

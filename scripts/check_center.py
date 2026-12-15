@@ -1,6 +1,7 @@
 """Exercise only the packaged management window under a disposable Windows profile."""
 
 from release_version import VERSION
+import zipfile
 import ctypes
 import os
 import pathlib
@@ -70,7 +71,12 @@ def snapshot(hwnd, name):
 
 
 (root / "build").mkdir(exist_ok=True)
-with tempfile.TemporaryDirectory(prefix="sap-window-",dir=root / "build") as d:
+with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
+    if "--dev" not in sys.argv:
+        archive_path = pathlib.Path(str(release) + ".zip")
+        release = pathlib.Path(d) / "解压 测试"
+        with zipfile.ZipFile(archive_path) as z:
+            z.extractall(release)
     env = dict(
         os.environ,
         USERPROFILE=d,
@@ -123,14 +129,70 @@ with tempfile.TemporaryDirectory(prefix="sap-window-",dir=root / "build") as d:
         wait_for(lambda: (pathlib.Path(d) / "SAPGUIStable/readonly").exists())
         click("本机自检")
         time.sleep(0.3)
-        wait_for(lambda: gui.IsWindowEnabled(main))
+
+        def edit_text(h):
+            length = gui.SendMessage(h, win32con.WM_GETTEXTLENGTH, 0, 0)
+            buf = ctypes.create_unicode_buffer(length + 1)
+            ctypes.windll.user32.SendMessageW(
+                ctypes.c_void_p(h), win32con.WM_GETTEXT, length + 1, buf
+            )
+            return buf.value
+
+        wait_for(
+            lambda: any(
+                "21 项工具" in edit_text(h)
+                for h in controls
+                if gui.GetClassName(h).lower() == "edit"
+            )
+        )
         time.sleep(0.3)
         snapshot(main, "center-check.png")
+        if "--dev" not in sys.argv:
+            click("安装 / 修复")
+            modal = wait_for(
+                lambda: next(
+                    (h for h in windows() if gui.GetClassName(h) == "#32770"), None
+                )
+            )
+            children = []
+            gui.EnumChildWindows(modal, owned, children)
+            msg = " ".join(edit_text(h) for h in children)
+            assert "只读" in msg and "安装或修复" in msg
+            gui.PostMessage(
+                gui.GetDlgItem(modal, win32con.IDYES), win32con.BM_CLICK, 0, 0
+            )
+
+            def installed():
+                return any(
+                    "配置已更新" in edit_text(h) and "21 项工具" in edit_text(h)
+                    for h in controls
+                    if gui.GetClassName(h).lower() == "edit"
+                )
+
+            wait_for(installed)
+            print("PASS isolated packaged manager install and automatic handshake")
         gui.SetWindowPos(
             main, 0, 0, 0, 690, 560, win32con.SWP_NOMOVE | win32con.SWP_NOZORDER
         )
         time.sleep(0.35)
         snapshot(main, "center-compact.png")
+        reports = pathlib.Path(d) / "SAPGUIStable/diagnostics"
+        for answer in (win32con.IDNO, win32con.IDYES):
+            click("诊断包")
+            modal = wait_for(
+                lambda: next(
+                    (h for h in windows() if gui.GetClassName(h) == "#32770"), None
+                )
+            )
+            gui.PostMessage(gui.GetDlgItem(modal, answer), win32con.BM_CLICK, 0, 0)
+            wait_for(lambda: not gui.IsWindow(modal) and gui.IsWindowEnabled(main))
+            if answer == win32con.IDNO:
+                assert not list(reports.glob("*.zip"))
+        report = wait_for(lambda: next(reports.glob("*.zip"), None))
+        with zipfile.ZipFile(report) as archive:
+            assert archive.namelist() == ["summary.txt"]
+            content = archive.read("summary.txt").decode()
+            assert "预期 21 项工具" in content and d not in content
         click("切换权限")
         modal = wait_for(
             lambda: next(
@@ -142,6 +204,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-",dir=root / "build") as d:
         assert (pathlib.Path(d) / "SAPGUIStable/readonly").exists()
         gui.PostMessage(main, win32con.WM_CLOSE, 0, 0)
         assert proc.wait(5) == 0
+        print("PASS read-only, diagnosis preview, cancel and save")
     finally:
         if proc.poll() is None:
             proc.kill()

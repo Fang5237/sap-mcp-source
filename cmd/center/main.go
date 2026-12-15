@@ -41,6 +41,70 @@ func main() {
 	confirm := func(msg string) bool {
 		return walk.MsgBox(w, "请确认", msg, walk.MsgBoxYesNo|walk.MsgBoxDefButton2|walk.MsgBoxIconWarning) == walk.DlgCmdYes
 	}
+	open := func(p string) {
+		if !filepath.IsAbs(p) || exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p).Start() != nil {
+			refresh("无法打开，请检查路径。")
+		}
+	}
+	var stop *walk.PushButton
+	var maintenance *walk.GroupBox
+	var permissions, footer *walk.Composite
+	var cancel context.CancelFunc
+	busy := func(on bool) {
+		maintenance.SetEnabled(!on)
+		permissions.SetEnabled(!on)
+		footer.SetEnabled(!on)
+		stop.SetVisible(on)
+	}
+	runProbe := func(live bool, prefix string) {
+		var paths []string
+		for i, b := range boxes {
+			if b.Checked() {
+				if p := env.Program(setup.Clients[i]); p != "" && !slices.Contains(paths, p) {
+					paths = append(paths, p)
+				}
+			}
+		}
+		if len(paths) == 0 {
+			refresh("请选择已安装且文件完整的客户端。")
+			return
+		}
+
+		ctx, end := context.WithCancel(context.Background())
+		cancel = end
+		busy(true)
+		status.SetText(prefix + "正在检查，请稍候…")
+		go func() {
+			note := prefix + setup.SystemSummary()
+			for _, p := range paths {
+				if ctx.Err() != nil {
+					break
+				}
+				r, err := setup.Probe(ctx, p, live)
+				note += "\r\n" + r
+				if err != nil {
+					note += "\r\n" + err.Error()
+				}
+			}
+			w.Synchronize(func() {
+				if ctx.Err() != nil {
+					note = prefix + "检测已取消。"
+				}
+				end()
+				cancel = nil
+				busy(false)
+				refresh(note)
+			})
+		}()
+	}
+	probe := func(live bool) func() {
+		return func() {
+			if live && !confirm("仅检查现有 SAP 环境和登录状态，不登录或读取报表。继续吗？") {
+				return
+			}
+			runProbe(live, "")
+		}
+	}
 	action := func(key, label string) func() {
 		return func() {
 			var names []string
@@ -58,51 +122,29 @@ func main() {
 				refresh("请先确认 SAP GUI 位数，32 位选 386，64 位选 amd64。")
 				return
 			}
-			if !confirm(label + "  " + strings.Join(names, "、") + "？请先退出相关客户端。回退到旧版后新版保护将不再生效。") {
+			if !confirm("当前权限为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？请先退出相关客户端。回退到旧版后新版保护将不再生效。") {
 				return
 			}
 			source := filepath.Join(base, "bin", "windows-"+arches[max(a, 0)], "sap-gui-stable.exe")
-			if _, e := env.Apply(key, names, source); e != nil {
-				refresh(label + "失败，请检查文件、配置冲突和版本记录。\r\n" + e.Error())
-				return
-			}
-			refresh(label + "完成。请重新打开所选客户端并检查工具清单。")
-		}
-	}
-	open := func(p string) {
-		if !filepath.IsAbs(p) || exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p).Start() != nil {
-			refresh("无法打开，请检查路径。")
-		}
-	}
-	probe := func(live bool) func() {
-		return func() {
-			if live && !confirm("仅检查现有 SAP 环境和登录状态，不登录或读取报表。继续吗？") {
-				return
-			}
-			var paths []string
-			for i, b := range boxes {
-				if b.Checked() {
-					if p := env.Program(setup.Clients[i]); p != "" && !slices.Contains(paths, p) {
-						paths = append(paths, p)
-					}
-				}
-			}
-			if len(paths) == 0 {
-				refresh("请选择已安装且文件完整的客户端。")
-				return
-			}
 			w.SetEnabled(false)
-			status.SetText("正在检查，请稍候…")
+			status.SetText("正在" + label + "，请稍候…")
 			go func() {
-				note := setup.SystemSummary()
-				for _, p := range paths {
-					r, e := setup.Probe(context.Background(), p, live)
-					note += "\r\n" + r
-					if e != nil {
-						note += "\r\n" + e.Error()
-					}
+				_, err := env.Apply(key, names, source)
+				if err == nil && key == "install" {
+					err = env.Status(names)
 				}
-				w.Synchronize(func() { w.SetEnabled(true); refresh(note) })
+				w.Synchronize(func() {
+					w.SetEnabled(true)
+					if err != nil {
+						refresh(label + "或配置核对失败，请检查文件、配置冲突和版本记录。\r\n" + err.Error())
+						return
+					}
+					if key == "install" {
+						runProbe(false, "配置已更新，请重启所选客户端。WorkBuddy 首次使用时请核对信任提示。\r\n")
+						return
+					}
+					refresh(label + "完成。请重新打开所选客户端并检查工具清单。")
+				})
 			}()
 		}
 	}
@@ -112,10 +154,10 @@ func main() {
 	err := (MainWindow{Visible: !smoke, AssignTo: &w, Title: "SAP 智能助手   ·   管理中心   " + sap.Version, MinSize: Size{Width: 690, Height: 560}, Size: Size{Width: 785, Height: 690}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 9}, Layout: VBox{Margins: Margins{Left: 22, Top: 12, Right: 22, Bottom: 12}, Spacing: 8}, Children: []Widget{
 		Label{Text: "SAP 智能助手", Font: Font{Family: "Microsoft YaHei UI", PointSize: 16, Bold: true}, TextColor: walk.RGB(16, 78, 106)},
 		Label{Text: "选择使用的客户端，确认 SAP GUI 位数后安装。安装完成后请重启客户端。"},
-		GroupBox{Title: "安装与维护", Layout: VBox{}, Children: []Widget{
+		GroupBox{AssignTo: &maintenance, Title: "安装与维护", Layout: VBox{}, Children: []Widget{
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: arches, CurrentIndex: idx}}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{Text: "卸载", OnClicked: action("uninstall", "卸载")}}}}},
-		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{Label{AssignTo: &mode, StretchFactor: 2}, PushButton{Text: "切换权限", OnClicked: func() {
+		Composite{AssignTo: &permissions, Layout: HBox{MarginsZero: true}, Children: []Widget{Label{AssignTo: &mode, StretchFactor: 2}, PushButton{Text: "切换权限", OnClicked: func() {
 			if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {
 				return
 			}
@@ -135,12 +177,28 @@ func main() {
 			}
 		}}}},
 		TextEdit{MinSize: Size{Height: 155}, AssignTo: &status, ReadOnly: true, VScroll: true, StretchFactor: 2},
-		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "本机自检", OnClicked: probe(false)}, PushButton{Text: "检查 SAP", OnClicked: probe(true)}, PushButton{Text: "导出目录", OnClicked: func() {
+		PushButton{AssignTo: &stop, Text: "取消检测", Visible: false, OnClicked: func() {
+			if cancel != nil {
+				cancel()
+			}
+		}},
+		Composite{AssignTo: &footer, Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "本机自检", OnClicked: probe(false)}, PushButton{Text: "检查 SAP", OnClicked: probe(true)}, PushButton{Text: "导出目录", OnClicked: func() {
 			p := sap.ExportDir()
 			if os.MkdirAll(p, 0700) == nil {
 				open(p)
 			}
-		}}, PushButton{Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{Text: "离线手册", OnClicked: func() { open(filepath.Join(base, "使用手册.html")) }}}},
+		}}, PushButton{Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{Text: "诊断包", OnClicked: func() {
+			report := env.SupportPreview()
+			if !confirm("以下是诊断包的全部内容。仅保存到本机，不会上传。\r\n\r\n" + report.Text() + "\r\n\r\n保存诊断包？") {
+				return
+			}
+			p, err := report.Save(env.Root)
+			if err != nil {
+				refresh("无法保存诊断包，请检查个人目录权限及磁盘空间。")
+				return
+			}
+			refresh("已保存诊断包，请按公司规定分享。\r\n" + p)
+		}}, PushButton{Text: "离线手册", OnClicked: func() { open(filepath.Join(base, "使用手册.html")) }}}},
 	}}).Create()
 	if err != nil {
 		if smoke {
@@ -158,5 +216,11 @@ func main() {
 		return
 	}
 	w.SetSize(walk.Size{Width: 785, Height: 690})
+	w.Closing().Attach(func(prevent *bool, _ walk.CloseReason) {
+		if cancel != nil {
+			cancel()
+			*prevent = true
+		}
+	})
 	w.Run()
 }
