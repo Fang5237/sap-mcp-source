@@ -1,5 +1,6 @@
 """Check client discovery with disposable profiles. WorkBuddy CLI uses an explicit config and list observer."""
 
+from release_version import VERSION
 import json
 import shutil
 import subprocess as sp
@@ -62,7 +63,7 @@ setup = (
     pathlib.Path(__file__)
     .resolve()
     .parents[1]
-    .joinpath("dist/SAP-GUI-Stable-v2.0.0-rc.1/安装程序.exe")
+    .joinpath(f"dist/SAP-GUI-Stable-v{VERSION}/安装程序.exe")
     .resolve()
 )
 if buddy:

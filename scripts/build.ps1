@@ -2,7 +2,9 @@
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$release = Join-Path $root 'dist\SAP-GUI-Stable-v2.0.0-rc.1'
+$version = & python (Join-Path $PSScriptRoot 'release_version.py')
+if ($LASTEXITCODE -or !$version) { throw 'Cannot read service version' }
+$release = Join-Path $root "dist\SAP-GUI-Stable-v$version"
 $priorArch = $env:GOARCH
 $priorCgo = $env:CGO_ENABLED
 function Invoke-CheckedGo {

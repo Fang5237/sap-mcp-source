@@ -1,5 +1,6 @@
 """Exercise only the packaged management window under a disposable Windows profile."""
 
+from release_version import VERSION
 import ctypes
 import os
 import pathlib
@@ -14,9 +15,10 @@ import win32process
 import win32ui
 from PIL import Image
 
-ctypes.windll.user32.SetProcessDPIAware()
+if not ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+    ctypes.windll.user32.SetProcessDPIAware()
 root = pathlib.Path(__file__).resolve().parents[1]
-release = root / "dist/SAP-GUI-Stable-v2.0.0-rc.1"
+release = root / f"dist/SAP-GUI-Stable-v{VERSION}"
 
 
 def owned(hwnd, arg):
@@ -67,7 +69,8 @@ def snapshot(hwnd, name):
         gui.ReleaseDC(hwnd, dc)
 
 
-with tempfile.TemporaryDirectory(prefix="sap-window-") as d:
+(root / "build").mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(prefix="sap-window-",dir=root / "build") as d:
     env = dict(
         os.environ,
         USERPROFILE=d,

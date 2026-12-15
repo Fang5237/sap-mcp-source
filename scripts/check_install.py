@@ -1,6 +1,7 @@
 import hashlib, json, os, pathlib, subprocess, tempfile, tomllib, zipfile
+from release_version import VERSION
 P = pathlib.Path
-archive = P('dist/SAP-GUI-Stable-v2.0.0-rc.1.zip').resolve()
+archive = P(f'dist/SAP-GUI-Stable-v{VERSION}.zip').resolve()
 if not __debug__: raise RuntimeError('Run without -O')
 def check(env):
     home = P(env['USERPROFILE'])
@@ -34,7 +35,7 @@ def check(env):
                     proc.stdin.write((json.dumps(m)+chr(10)).encode())
                     proc.stdin.flush()
                 send(init)
-                assert json.loads(proc.stdout.readline())['result']['serverInfo']['version']=='2.0.0-rc.1'
+                assert json.loads(proc.stdout.readline())['result']['serverInfo']['version']==VERSION
                 send(ready)
                 send(listing)
                 assert len(json.loads(proc.stdout.readline())['result']['tools'])==29
@@ -80,7 +81,7 @@ with tempfile.TemporaryDirectory(prefix='SAP test 中文 ') as d:
     with zipfile.ZipFile(archive) as z:
         entries = z.read('SHA256SUMS.txt').decode().splitlines()
         expected = {line.split('  ',1)[1]:line[:64] for line in entries}
-        assert len(z.namelist())==10 and {'管理中心.exe','使用手册.html'} <= set(expected) and set(z.namelist())==set(expected)|{'SHA256SUMS.txt'}
+        assert len(z.namelist())==len(expected)+1 and {'管理中心.exe','安装程序.exe','使用手册.html','第一次使用请看这里.html','常见问题与故障排查.html','数据保护与操作确认说明.html','管理中心.png','THIRD-PARTY.txt','bin/windows-386/sap-gui-stable.exe','bin/windows-amd64/sap-gui-stable.exe'} <= set(expected) and set(z.namelist())==set(expected)|{'SHA256SUMS.txt'}
         for path, digest in expected.items():
             assert '..' not in P(path).parts and not P(path).drive and not P(path).root
             assert hashlib.sha256(z.read(path)).hexdigest()==digest
