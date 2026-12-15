@@ -50,10 +50,21 @@ func Worker(input io.Reader, output io.Writer) error {
 			if !ok {
 				return nil
 			}
+			started := time.Now()
+			c.approved, c.rejected = 0, 0
+			if c.binding == nil {
+				c.auditSession = ""
+			}
 			response := c.secure(req)
 			for _, spec := range Tools() {
 				if spec.Name == req.Name {
-					audit(req.Name, response)
+					rows, _ := response["rows_returned"].(int)
+					if n, ok := response["rows"].(int); ok {
+						rows = n
+					}
+					ok, _ := response["ok"].(bool)
+					code, _ := response["code"].(string)
+					recordAudit(auditEvent{Tool: req.Name, OK: ok, Code: code, Session: c.auditSession, Approved: c.approved, Rejected: c.rejected, Rows: rows, Duration: time.Since(started).Milliseconds()})
 					break
 				}
 			}

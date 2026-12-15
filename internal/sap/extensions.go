@@ -1,12 +1,8 @@
 package sap
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 )
 
 func extensions() []Spec {
@@ -24,23 +20,6 @@ func extensions() []Spec {
 		tool("get_export_status", "查看本次导出进度", true, false, job, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
 		tool("list_query_templates", "列出内置查询模板", true, false, nil), tool("run_query_template", "本机整组确认后执行已验证的查询步骤", false, false, Result{"template_id": str("模板编号")}, "template_id"),
 	}
-}
-func audit(name string, r Result) {
-	if !filepath.IsAbs(Home()) {
-		return
-	}
-	dir := filepath.Join(Home(), "audit")
-	if os.MkdirAll(dir, 0700) != nil {
-		return
-	}
-	now := time.Now()
-	p := filepath.Join(dir, now.Format("2006-01-02")+".jsonl")
-	f, e := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if e != nil {
-		return
-	}
-	defer f.Close()
-	json.NewEncoder(f).Encode(Result{"time": now.Format(time.RFC3339), "tool": name, "ok": r["ok"], "code": r["code"]})
 }
 func (c *controller) extension(n string, a args) Result {
 	switch n {

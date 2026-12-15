@@ -1,6 +1,7 @@
 package sap
 
 import (
+	"crypto/rand"
 	"strings"
 	"time"
 )
@@ -13,6 +14,7 @@ func retain(n node) node {
 }
 func (c *controller) adopt(app, conn, s node, id identity, owned bool, l *lease) {
 	prev := c.binding
+	c.auditSession = rand.Text()[:12]
 	c.binding = &binding{retain(app), retain(conn), retain(s), id, owned, l}
 	if prev != nil && prev.lock == l {
 		prev.lock = nil

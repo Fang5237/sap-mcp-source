@@ -10,11 +10,14 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 )
 
 const sheetRows = 1048575
 
 type exportJob struct {
+	started                time.Time
+	session                string
 	metadata               []Result
 	filename               string
 	id, state, dir, screen string
@@ -34,7 +37,7 @@ func (j *exportJob) close(state string) {
 		j.book = nil
 		j.stream = nil
 	}
-	audit("export_"+state, Result{"ok": state == "completed"})
+	recordAudit(auditEvent{Tool: "export_" + state, OK: state == "completed", Rows: j.rows, Session: j.session, Duration: time.Since(j.started).Milliseconds()})
 }
 func (c *controller) jobStatus(id string, cancel bool) Result {
 	j := c.job
@@ -82,7 +85,7 @@ func (c *controller) startExport(a args) Result {
 	}
 	a.columnsOnly = false
 	a.columns = cols
-	j := &exportJob{id: "SAP-" + rand.Text(), state: "running", args: a, total: total, limit: limit, dir: dir, screen: before, book: excelize.NewFile()}
+	j := &exportJob{started: time.Now(), session: c.auditSession, id: "SAP-" + rand.Text(), state: "running", args: a, total: total, limit: limit, dir: dir, screen: before, book: excelize.NewFile()}
 	c.job = j
 	j.metadata = r["column_info"].([]Result)
 	if !j.newSheet() {

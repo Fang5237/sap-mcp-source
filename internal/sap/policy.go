@@ -60,7 +60,13 @@ func (c *controller) ask(body string) bool {
 	if c.channel == "" {
 		c.channel = rand.Text()[:8]
 	}
-	return fn("本次连接编号 "+c.channel+"\n"+body+"\n\n请求方为当前 AI 客户端（身份未核实）。不确定请选否。40 秒后自动取消。") && time.Since(start) < 40*time.Second
+	allowed := fn("本次连接编号 "+c.channel+"\n"+body+"\n\n请求方为当前 AI 客户端（身份未核实）。不确定请选否。40 秒后自动取消。") && time.Since(start) < 40*time.Second
+	if allowed {
+		c.approved++
+	} else {
+		c.rejected++
+	}
+	return allowed
 }
 func denied() Result {
 	return Failure("CONSENT_DENIED", "未获本次本机确认，已停止。请勿自动重试。")
