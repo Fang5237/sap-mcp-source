@@ -78,6 +78,36 @@ func block(target string) string {
 	b, _ := json.Marshal(target)
 	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = [\"serve\"]\nstartup_timeout_sec = 20\ntool_timeout_sec = 135\nenabled = true\n%s", begin, sap.Name, b, end)
 }
+
+// Decode keys before comparing them. Map unmarshalling alone accepts duplicate
+// keys and can select a different entry from the in-place JSON editor.
+func object(data []byte) (map[string]json.RawMessage, error) {
+	if !json.Valid(data) {
+		return nil, invalid
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return nil, invalid
+	}
+	result := make(map[string]json.RawMessage)
+	for d.More() {
+		token, err := d.Token()
+		name, ok := token.(string)
+		if err != nil || !ok {
+			return nil, invalid
+		}
+		if _, found := result[name]; found {
+			return nil, conflict
+		}
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			return nil, invalid
+		}
+		result[name] = value
+	}
+	return result, nil
+}
+
 func editJSON(client string, old []byte, prev, target string) ([]byte, error) {
 	if len(old) == 0 && target == "" {
 		return old, nil
@@ -85,17 +115,21 @@ func editJSON(client string, old []byte, prev, target string) ([]byte, error) {
 	if len(old) == 0 {
 		old = []byte("{}\n")
 	}
-	var root map[string]json.RawMessage
-	if json.Unmarshal(old, &root) != nil || root == nil {
-		return nil, invalid
+	root, err := object(old)
+	if err != nil {
+		return nil, err
 	}
 	var entries map[string]json.RawMessage
 	if v, ok := root["mcpServers"]; ok {
-		if json.Unmarshal(v, &entries) != nil || entries == nil {
-			return nil, invalid
+		entries, err = object(v)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if current, ok := entries[sap.Name]; ok {
+		if _, err := object(current); err != nil {
+			return nil, conflict
+		}
 		var entry map[string]any
 		if json.Unmarshal(current, &entry) != nil || prev == "" || entry["command"] != prev {
 			return nil, conflict

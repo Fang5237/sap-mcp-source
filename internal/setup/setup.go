@@ -121,12 +121,22 @@ func (env Environment) pathValid(p string) bool {
 	return p != "" && filepath.Base(p) == sap.Name+".exe" && filepath.Dir(filepath.Dir(p)) == filepath.Join(env.Root, "versions") && filepath.Clean(p) == p
 }
 func intact(p string) bool {
+	if !launchablePath(p) {
+		return false
+	}
 	b, err := os.ReadFile(p)
 	if err != nil || len(b) == 0 {
 		return false
 	}
 	sum := sha256.Sum256(b)
 	return strings.HasSuffix(filepath.Base(filepath.Dir(p)), "-"+hex.EncodeToString(sum[:8]))
+}
+
+// Clients may launch through CreateProcess with a nil application name.
+// Its executable token must fit MAX_PATH including the UTF-16 terminator.
+func launchablePath(path string) bool {
+	units, err := windows.UTF16FromString(path)
+	return err == nil && len(units) <= windows.MAX_PATH
 }
 func (env Environment) load() (history, []byte, error) {
 	raw, e := read(filepath.Join(env.Root, "state.json"))
@@ -135,7 +145,7 @@ func (env Environment) load() (history, []byte, error) {
 	}
 	h := history{}
 	if len(raw) != 0 {
-		if json.Unmarshal(raw, &h) != nil || h == nil {
+		if _, err := object(raw); err != nil || json.Unmarshal(raw, &h) != nil || h == nil {
 			return nil, nil, invalid
 		}
 		for name, entries := range h {
@@ -172,8 +182,14 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 		if e != nil {
 			return "", e
 		}
+		if len(binary) == 0 {
+			return "", errors.New("安装包中的程序为空，请重新解压完整安装包")
+		}
 		sum := sha256.Sum256(binary)
 		target = filepath.Join(env.Root, "versions", fmt.Sprintf("%s-%x", sap.Version, sum[:8]), sap.Name+".exe")
+		if !launchablePath(target) {
+			return "", errors.New("程序安装路径过长，客户端可能无法启动。请联系 IT 检查当前用户的 LOCALAPPDATA 路径")
+		}
 	}
 	var changes []change
 	unused := map[string]bool{}
@@ -199,7 +215,7 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 			unused[prev] = true
 			entries = entries[:len(entries)-1]
 			if !intact(current(entries)) {
-				return "", errors.New("旧版文件不存在")
+				return "", errors.New("旧版程序缺失、内容损坏或路径过长，请检查后再回滚")
 			}
 		case "uninstall":
 			if prev == "" {
@@ -235,9 +251,8 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 			return "", e
 		}
 		if b == nil {
-			if e = write(target, binary); e != nil {
-				return "", e
-			}
+			// Publish first, then remove this new binary if any config or state write fails.
+			changes = append([]change{{"program", target, nil, binary}}, changes...)
 		} else if !bytes.Equal(b, binary) {
 			return "", errors.New("安装目录中有同名但内容不同的程序，已停止")
 		}

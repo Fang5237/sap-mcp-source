@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func sandbox(t *testing.T) Environment {
@@ -27,6 +29,101 @@ func sandbox(t *testing.T) Environment {
 		}
 	}
 	return env
+}
+
+func TestProgramPathLimit(t *testing.T) {
+	path := strings.Repeat("财", 257) + "📁"
+	if !launchablePath(path) || launchablePath(path+"a") {
+		t.Fatal("MAX_PATH must count UTF-16 units and terminator")
+	}
+}
+
+func TestLockedConfigRollsBackUpgrade(t *testing.T) {
+	env := sandbox(t)
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.WriteFile(source, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := env.Apply("install", Clients, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := map[string][]byte{}
+	for _, path := range []string{env.Files["codex"], env.Files["workbuddy"], env.Files["claude"], first, filepath.Join(env.Root, "state.json")} {
+		before[path], err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(source, []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	locked, err := nativePath(env.Files["claude"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(locked, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	if _, err = env.Apply("install", Clients, source); err == nil || !strings.Contains(err.Error(), "claude:") {
+		t.Fatalf("expected failed Claude commit, got %v", err)
+	}
+	for path, expected := range before {
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, expected) {
+			t.Fatal("failed to restore", path, err)
+		}
+	}
+	binaries, err := filepath.Glob(filepath.Join(env.Root, "versions", "*", "*.exe"))
+	if err != nil || len(binaries) != 1 || binaries[0] != first {
+		t.Fatal(binaries, err)
+	}
+}
+
+func TestLongConfigPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), strings.Repeat("财务 员工路径\\", 40), "config.toml")
+	for _, value := range []string{"first", "second"} {
+		if err := write(path, []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != value {
+			t.Fatal(string(got), err)
+		}
+	}
+}
+
+func TestAmbiguousJSON(t *testing.T) {
+	for _, client := range []string{"claude", "workbuddy"} {
+		entry, _ := json.Marshal(configEntry(client, "before"))
+		for _, bad := range []string{
+			"{\"mcpServers\":{\"other\":{}},\"mcp\\u0053ervers\":{}}",
+			"{\"mcpServers\":{\"sap-gui-stable\":{},\"sap-gui-stable\":" + string(entry) + "}}",
+			"{\"mcpServers\":{\"sap-gui-stable\":{\"command\":\"manual\"," + string(entry[1:]) + "}}",
+		} {
+			for _, target := range []string{"before", "after", ""} {
+				if _, err := edit(client, []byte(bad), "before", target); err == nil {
+					t.Errorf("%s accepted ambiguous %s", client, bad)
+				}
+			}
+		}
+	}
+}
+
+func TestMissingAndEmptyAreDistinct(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.json")
+	if err := os.WriteFile(path, []byte{}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (change{"claude", path, nil, []byte("{}")}).commit(); err == nil {
+		t.Fatal("overwrote newly created file")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := (change{"claude", path, []byte{}, []byte("{}")}).commit(); err == nil {
+		t.Fatal("recreated deleted file")
+	}
 }
 func TestInstallRollbackUninstall(t *testing.T) {
 	env := sandbox(t)
@@ -112,7 +209,11 @@ func TestConfigFailureNoMutation(t *testing.T) {
 func TestTransactionRestoresOnRace(t *testing.T) {
 	e := sandbox(t)
 	current, _ := read(e.Files["codex"])
-	err := transact(e.Root, []change{{"codex", e.Files["codex"], current, []byte("foo")}, {"claude", e.Files["claude"], []byte("stale"), []byte("bar")}})
+	target := filepath.Join(e.Root, "versions", "test.exe")
+	err := transact(e.Root, []change{{"program", target, nil, []byte("new")}, {"codex", e.Files["codex"], current, []byte("foo")}, {"claude", e.Files["claude"], []byte("stale"), []byte("bar")}})
+	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
+		t.Fatal("unreferenced binary left behind", statErr)
+	}
 	if err == nil {
 		t.Fatal("missed concurrent change")
 	}

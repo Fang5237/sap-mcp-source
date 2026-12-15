@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -22,6 +23,26 @@ func read(path string) ([]byte, error) {
 	return b, e
 }
 func write(path string, b []byte) error {
+	return publish(path, b, exists(path))
+}
+
+// Use extended paths for the native file APIs even on systems without
+// long-path opt-in. Keep ordinary paths in client configuration and history.
+func nativePath(path string) (*uint16, error) {
+	p, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case strings.HasPrefix(p, "\\\\?\\"), strings.HasPrefix(p, "\\\\.\\"):
+	case strings.HasPrefix(p, "\\\\"):
+		p = "\\\\?\\UNC\\" + p[2:]
+	default:
+		p = "\\\\?\\" + p
+	}
+	return windows.UTF16PtrFromString(p)
+}
+func publish(path string, b []byte, replace bool) error {
 	dir := filepath.Dir(path)
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return e
@@ -41,15 +62,15 @@ func write(path string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	src, e := windows.UTF16PtrFromString(f.Name())
+	src, e := nativePath(f.Name())
 	if e != nil {
 		return e
 	}
-	dest, e := windows.UTF16PtrFromString(path)
+	dest, e := nativePath(path)
 	if e != nil {
 		return e
 	}
-	if exists(path) {
+	if replace {
 		// Preserve the original DACL when replacing an existing user config.
 		ok, _, err := replaceFile.Call(uintptr(unsafe.Pointer(dest)), uintptr(unsafe.Pointer(src)), 0, 0, 0, 0)
 		if ok == 0 {
@@ -82,7 +103,7 @@ func (ch change) commit() error {
 	if e != nil {
 		return e
 	}
-	if !bytes.Equal(now, ch.before) {
+	if (now == nil) != (ch.before == nil) || !bytes.Equal(now, ch.before) {
 		return errors.New("检测到其他程序在修改配置，请稍后重试")
 	}
 	if ch.after == nil {
@@ -91,7 +112,7 @@ func (ch change) commit() error {
 		}
 		return os.Remove(ch.path)
 	}
-	return write(ch.path, ch.after)
+	return publish(ch.path, ch.after, ch.before != nil)
 }
 func transact(root string, changes []change) error {
 	dir := filepath.Join(root, "backups", time.Now().Format("20060102-150405.000000000"))
@@ -103,7 +124,7 @@ func transact(root string, changes []change) error {
 		if e != nil {
 			return e
 		}
-		if e = write(filepath.Join(dir, ch.client+".dpapi"), sealed); e != nil {
+		if e = publish(filepath.Join(dir, ch.client+".dpapi"), sealed, false); e != nil {
 			return e
 		}
 	}
@@ -112,8 +133,14 @@ func transact(root string, changes []change) error {
 			rollback := []error{fmt.Errorf("%s: %w", ch.client, e)}
 			for j := i - 1; j >= 0; j-- {
 				prior := changes[j]
+				// A config that could not be restored may still reference this binary.
+				if prior.client == "program" && len(rollback) > 1 {
+					break
+				}
 				prior.before, prior.after = prior.after, prior.before
-				rollback = append(rollback, prior.commit())
+				if err := prior.commit(); err != nil {
+					rollback = append(rollback, fmt.Errorf("%s 恢复失败: %w", prior.client, err))
+				}
 			}
 			return errors.Join(rollback...)
 		}
