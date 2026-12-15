@@ -4,13 +4,19 @@ import (
 	"crypto/rand"
 	"fmt"
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 )
 
+const sheetRows = 1048575
+
 type exportJob struct {
+	metadata               []Result
+	filename               string
 	id, state, dir, screen string
 	args                   args
 	total, limit, rows     int
@@ -40,7 +46,7 @@ func (c *controller) jobStatus(id string, cancel bool) Result {
 	}
 	r := Result{"job_id": id, "state": j.state, "rows": j.rows, "total_rows": j.limit}
 	if j.state == "completed" {
-		r["file_name"] = j.id + ".xlsx"
+		r["file_name"] = j.filename
 	}
 	return Success(r)
 }
@@ -57,7 +63,7 @@ func (c *controller) startExport(a args) Result {
 	total := r["total_rows"].(int)
 	limit := min(total-a.i("start_row"), a.i("max_rows"))
 	cols := r["columns"].([]string)
-	if limit < 1 || limit > 1048575 || len(cols) < 1 || len(cols) > 16384 {
+	if limit < 0 || a.i("max_rows") < 1 || len(cols) < 1 || len(cols) > 16384 {
 		return Failure("EXPORT_RANGE", "请缩小范围")
 	}
 	before, e := c.fingerprint()
@@ -78,16 +84,68 @@ func (c *controller) startExport(a args) Result {
 	a.columns = cols
 	j := &exportJob{id: "SAP-" + rand.Text(), state: "running", args: a, total: total, limit: limit, dir: dir, screen: before, book: excelize.NewFile()}
 	c.job = j
-	j.stream, e = j.book.NewStreamWriter("Sheet1")
-	header := make([]any, len(cols))
-	for i, k := range cols {
-		header[i] = k
-	}
-	if e != nil || j.stream.SetRow("A1", header) != nil {
+	j.metadata = r["column_info"].([]Result)
+	if !j.newSheet() {
 		j.close("failed")
 		return Failure("EXPORT_FAILED", "创建失败")
 	}
 	return c.jobStatus(j.id, false)
+}
+
+func (j *exportJob) newSheet() bool {
+	name := fmt.Sprintf("Sheet%d", j.rows/sheetRows+1)
+	if j.stream != nil {
+		if j.stream.Flush() != nil {
+			return false
+		}
+		if _, err := j.book.NewSheet(name); err != nil {
+			return false
+		}
+	}
+	cols := j.args.columns
+	last, err := excelize.CoordinatesToCellName(len(cols), min(sheetRows, j.limit-j.rows)+1)
+	if err != nil || (j.limit > j.rows && j.book.AutoFilter(name, "A1:"+last, nil) != nil) {
+		return false
+	}
+	j.stream, err = j.book.NewStreamWriter(name)
+	if err != nil || j.stream.SetPanes(&excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"}) != nil {
+		return false
+	}
+	header := make([]any, len(cols))
+	for i, k := range cols {
+		if len([]rune(k)) > 32767 || j.stream.SetColWidth(i+1, i+1, float64(min(48, max(18, len(k)+3)))) != nil {
+			return false
+		}
+		header[i] = k
+	}
+	return j.stream.SetRow("A1", header) == nil
+}
+
+// MoveFile fails atomically if the destination already exists.
+func (j *exportJob) publish(temp string) bool {
+	src, err := windows.UTF16PtrFromString(temp)
+	if err != nil {
+		return false
+	}
+	for n := 0; n < 1000; n++ {
+		name := j.id + ".xlsx"
+		if n > 0 {
+			name = fmt.Sprintf("%s (%d).xlsx", j.id, n)
+		}
+		dst, err := windows.UTF16PtrFromString(filepath.Join(j.dir, name))
+		if err != nil {
+			return false
+		}
+		err = windows.MoveFile(src, dst)
+		if err == nil {
+			j.filename = name
+			return true
+		}
+		if err != windows.ERROR_ALREADY_EXISTS && err != windows.ERROR_FILE_EXISTS {
+			return false
+		}
+	}
+	return false
 }
 
 // Each page runs on the COM apartment thread. Other calls can cancel between pages.
@@ -108,14 +166,17 @@ func (c *controller) page(j *exportJob) bool {
 	a := j.args
 	a.integers["max_rows"] = min(128, j.limit-j.rows)
 	r, e := readTable(c.binding.sess, a)
-	if e != nil || r["total_rows"] != j.total || r["restore_warning"] != nil || r["cell_error_count"] != nil && r["cell_error_count"] != 0 || !slices.Equal(r["columns"].([]string), a.columns) {
+	if e != nil || r["total_rows"] != j.total || !reflect.DeepEqual(r["column_info"], j.metadata) || r["restore_warning"] != nil || r["cell_error_count"] != nil && r["cell_error_count"] != 0 || !slices.Equal(r["columns"].([]string), a.columns) {
 		return false
 	}
 	data := r["data"].([]Result)
-	if len(data) == 0 {
+	if len(data) == 0 && j.limit > 0 {
 		return false
 	}
 	for _, row := range data {
+		if row["_absolute_row_index"] != a.i("start_row") {
+			return false
+		}
 		line := make([]any, len(a.columns))
 		for i, k := range a.columns {
 			v := row[k]
@@ -128,7 +189,10 @@ func (c *controller) page(j *exportJob) bool {
 			}
 			line[i] = s
 		}
-		if j.stream.SetRow(fmt.Sprintf("A%d", j.rows+2), line) != nil {
+		if j.rows > 0 && j.rows%sheetRows == 0 && !j.newSheet() {
+			return false
+		}
+		if j.stream.SetRow(fmt.Sprintf("A%d", j.rows%sheetRows+2), line) != nil {
 			return false
 		}
 		j.rows++
@@ -153,7 +217,7 @@ func (c *controller) page(j *exportJob) bool {
 	if f.Close() != nil || e != nil {
 		return false
 	}
-	if os.Rename(f.Name(), filepath.Join(j.dir, j.id+".xlsx")) != nil {
+	if !LocalDirectory(j.dir) || !j.publish(f.Name()) {
 		return false
 	}
 	j.close("completed")

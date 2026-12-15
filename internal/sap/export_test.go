@@ -1,8 +1,10 @@
 package sap
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"github.com/xuri/excelize/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,11 +54,34 @@ func TestExportLifecycle(t *testing.T) {
 	if c.job.state != "completed" {
 		t.Fatal(c.job.state)
 	}
-	b, e := excelize.OpenFile(filepath.Join(dir, c.job.id+".xlsx"))
+	path := filepath.Join(dir, c.job.filename)
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	sheet, err := z.Open("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sheet.Close()
+	xml, err := io.ReadAll(sheet)
+	if err != nil || !strings.Contains(string(xml), `autoFilter ref="$A$1:$A$300"`) {
+		t.Fatal("filter missing", err)
+	}
+	b, e := excelize.OpenFile(path)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer b.Close()
+	panes, err := b.GetPanes("Sheet1")
+	if err != nil || !panes.Freeze || panes.TopLeftCell != "A2" {
+		t.Fatal(panes, err)
+	}
+	width, err := b.GetColWidth("Sheet1", "A")
+	if err != nil || width < 18 {
+		t.Fatal(width, err)
+	}
 	if formula, e := b.GetCellFormula("Sheet1", "A3"); e != nil || formula != "" {
 		t.Fatal(formula, e)
 	}
@@ -86,5 +111,24 @@ func TestExtensionPolicy(t *testing.T) {
 	b, _ := json.Marshal(r)
 	if r["count"] != 1 || strings.Contains(string(b), "private") {
 		t.Fatal(r)
+	}
+}
+
+func TestPublishCollision(t *testing.T) {
+	dir := t.TempDir()
+	j := exportJob{id: "SAP-test", dir: dir}
+	existing := filepath.Join(dir, j.id+".xlsx")
+	temp := filepath.Join(dir, "temporary.partial")
+	if os.WriteFile(existing, []byte("old"), 0600) != nil || os.WriteFile(temp, []byte("new"), 0600) != nil {
+		t.Fatal("fixture")
+	}
+	if !j.publish(temp) || j.filename != "SAP-test (1).xlsx" {
+		t.Fatal(j.filename)
+	}
+	for path, want := range map[string]string{existing: "old", filepath.Join(dir, j.filename): "new"} {
+		b, err := os.ReadFile(path)
+		if err != nil || string(b) != want {
+			t.Fatal(err, string(b))
+		}
 	}
 }
