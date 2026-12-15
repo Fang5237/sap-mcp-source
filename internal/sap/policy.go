@@ -1,6 +1,7 @@
 package sap
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"golang.org/x/sys/windows"
 	"os"
@@ -70,7 +71,7 @@ func (c *controller) fingerprint() (string, error) {
 	if e != nil {
 		return "", e
 	}
-	return fmt.Sprintf("系统 %q  客户端 %q  会话 %q  窗口 %q\n事务 %q  程序 %q  屏幕 %v  %v\n标题 %q", b.id.system, b.id.client, b.id.id, b.id.window, r["transaction"], r["program"], r["screen_number"], r["active_window"], r["title"]), nil
+	return fmt.Sprintf("系统 %q  客户端 %q  会话 %q  窗口 %q\n事务 %q  程序 %q  屏幕 %v  %v\n标题 %q", b.id.system, b.id.client, b.id.id, b.id.window, r["transaction"], r["program"], r["screen_number"], r["active_window"], fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(r["title"]))))), nil
 }
 func (c *controller) authorize(name, body string) Result {
 	if !Allowed(name, c.locked()) {
@@ -84,7 +85,8 @@ func (c *controller) authorize(name, body string) Result {
 			return failure(e)
 		}
 	}
-	if !c.ask(before + "\n\n" + body) {
+	visible, _, _ := strings.Cut(before, "\n标题")
+	if !c.ask(visible + "\n\n" + body) {
 		return denied()
 	}
 	if !Allowed(name, c.locked()) {
@@ -131,25 +133,63 @@ func actionText(n string, a args) string {
 	}
 	return ""
 }
-func redact(r Result) Result {
-	for _, k := range []string{"user", "description", "title", "message", "window", "password"} {
-		delete(r, k)
-	}
-	for _, v := range r {
-		switch x := v.(type) {
-		case []Result:
-			for _, row := range x {
-				redact(row)
+func publicResult(r Result) Result {
+	out := Result{}
+	for k, v := range r {
+		switch k {
+		case "connections", "sessions", "checks", "column_info", "controls", "templates", "cell_errors":
+			rows, _ := v.([]Result)
+			clean := []Result{}
+			for _, row := range rows {
+				clean = append(clean, publicResult(row))
 			}
-		case []process:
-			for i := range x {
-				x[i].Title = ""
+			out[k] = clean
+		case "instances", "sap_processes":
+			pp, _ := v.([]process)
+			for i := range pp {
+				pp[i].Title = ""
+			}
+			out[k] = pp
+		case "error":
+			out[k] = "操作未完成，请核对参数、权限和当前画面。请勿自动重试。"
+		case "set":
+			if fields, ok := v.(Result); ok {
+				safe := Result{}
+				for id := range fields {
+					safe[id] = Result{"set": true}
+				}
+				out[k] = safe
+			} else if v == true {
+				out[k] = true
+			}
+		case "columns":
+			if cols, ok := v.([]string); ok {
+				out[k] = cols
+			}
+		case "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "truncated", "popup", "ready", "job_id", "state", "rows", "file_name", "count":
+			switch v.(type) {
+			case string, bool, int, int32, int64, uint32, float64, nil:
+				out[k] = v
 			}
 		}
 	}
-	return r
+	return out
 }
 func (c *controller) secure(req Request) Result {
+	r := c.guarded(req)
+	safe := publicResult(r)
+	if r["ok"] == true && (req.Name == "sap_read_field" || req.Name == "sap_read_table") {
+		if a, e := parse(req); e == nil && a.details && !a.columnsOnly {
+			if req.Name == "sap_read_field" {
+				safe["value"] = r["value"]
+			} else {
+				safe["data"] = r["data"]
+			}
+		}
+	}
+	return safe
+}
+func (c *controller) guarded(req Request) Result {
 	n := req.Name
 	a, e := parse(req)
 	if e != nil {
@@ -224,7 +264,7 @@ func (c *controller) secure(req Request) Result {
 			return d
 		}
 	}
-	return redact(c.execute(req))
+	return c.execute(req)
 }
 func VisibleTools() []Spec {
 	ro := ReadOnly()

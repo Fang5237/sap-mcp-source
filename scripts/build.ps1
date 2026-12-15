@@ -2,7 +2,7 @@
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$release = Join-Path $root 'dist\SAP-GUI-Stable-v1.0.0'
+$release = Join-Path $root 'dist\SAP-GUI-Stable-v2.0.0-rc.1'
 $priorArch = $env:GOARCH
 $priorCgo = $env:CGO_ENABLED
 function Invoke-CheckedGo {

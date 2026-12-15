@@ -39,9 +39,7 @@ func (t *tableReader) columns() ([]column, error) {
 					cell.release()
 				}
 			}
-			if c.source == "" {
-				c.source = c.title
-			}
+
 			if c.source == "" {
 				c.source = fmt.Sprintf("col_%d", i)
 			}

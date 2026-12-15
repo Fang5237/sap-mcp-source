@@ -230,7 +230,7 @@ func (c *controller) diagnose() Result {
 	conns, count, e := c.connections()
 	detail := fmt.Sprintf("%d 个引擎，%d 个连接", count, len(conns))
 	if e != nil {
-		detail = fmt.Sprint(failure(e)["error"])
+		detail = "请检查 SAP 脚本支持和进程位数"
 	}
 	add("SAP GUI Scripting", count > 0 && e == nil, detail)
 	total, logged := 0, 0
