@@ -1,0 +1,41 @@
+﻿[CmdletBinding()]
+param([switch]$SkipTests)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$release = Join-Path $root 'dist\SAP-GUI-Stable-v1.0.0'
+$priorArch = $env:GOARCH
+$priorCgo = $env:CGO_ENABLED
+function Invoke-CheckedGo {
+    & go @args
+    if ($LASTEXITCODE -ne 0) { throw "Go failed ($LASTEXITCODE)" }
+}
+Push-Location $root
+try {
+    $env:CGO_ENABLED='0'
+    foreach($arch in @('386','amd64')){
+        $env:GOARCH=$arch
+        $directory=Join-Path $release "bin\windows-$arch"
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        if(-not $SkipTests){
+            Invoke-CheckedGo vet ./...
+            Invoke-CheckedGo test -count=1 ./...
+        }
+        $exe=Join-Path $directory 'sap-gui-stable.exe'
+        Invoke-CheckedGo build -trimpath -buildvcs=false -ldflags '-s -w' -o $exe ./cmd/sap-gui-stable
+        & $exe version
+        if($LASTEXITCODE -ne 0){throw "Version check failed $arch"}
+    }
+    $env:GOARCH='386'
+    Invoke-CheckedGo build -trimpath -buildvcs=false -ldflags '-s -w' -o (Join-Path $release '安装程序.exe') ./cmd/setup
+    $env:GOARCH='amd64'
+    if(-not $SkipTests){
+        foreach($arch in @('386','amd64')){
+            Invoke-CheckedGo run ./cmd/probe (Join-Path $release "bin\windows-$arch\sap-gui-stable.exe")
+        }
+    }
+    & (Join-Path $PSScriptRoot 'package.ps1') -Release $release
+} finally {
+    $env:GOARCH=$priorArch
+    $env:CGO_ENABLED=$priorCgo
+    Pop-Location
+}

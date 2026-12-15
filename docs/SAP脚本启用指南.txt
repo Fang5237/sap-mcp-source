@@ -1,0 +1,7 @@
+SAP GUI for Windows 脚本检查
+
+1. 在本人的 SAP GUI 或 SAP Logon 中打开“选项”，进入“辅助功能与脚本”下的“脚本”页。不同语言版本可查找 Accessibility & Scripting → Scripting。
+2. 检查是否安装脚本组件、是否已启用脚本。按组织政策操作，保留连接和附加脚本的通知。若选项缺失、被禁用或策略锁定，请 IT 检查 SAP GUI 安装组件与客户端策略。
+3. 若客户端已启用仍无法连接，请 SAP Basis 管理员核对目标系统的 sapgui/user_scripting、用户权限及只读限制。安装程序不会更改 SAP 设置或服务器参数。
+4. 根据 IT 指引重新打开客户端，手工登录 SAP。让 AI 客户端运行 sap_health_check、sap_list_connections。出现脚本附加提示时核对请求来源。请勿在不明请求下授权。
+5. 使用与 SAP 相同的 Windows 桌面、用户和权限级别。请勿把客户端或安装程序切换到其他管理员账号。网页端 Fiori 无法作为 Windows COM 会话绑定。

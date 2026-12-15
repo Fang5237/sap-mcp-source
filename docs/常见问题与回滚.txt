@@ -1,0 +1,31 @@
+常见问题与回滚 | SAP GUI Stable 1.0.0
+
+客户端找不到服务
+双击安装程序选 2。状态检查核对安装记录、配置和程序摘要，连接结果以客户端为准。退出客户端后重开并新建对话。WorkBuddy 如显示“暂无 MCP 服务器”，在自定义连接器中点“添加 MCP”，核对编辑器里已有 sap-gui-stable 后，在文件末尾添加一个空行并保存，返回列表。不要重复添加同名配置。首次连接按公司要求确认信任。
+
+SAP 会话不可见或繁忙
+参考 SAP脚本启用指南.txt。检查位数、脚本权限、弹窗和当前登录状态。NOT_CONNECTED 时先列出连接并绑定。SESSION_IN_USE 表示该窗口可能被另一个本服务客户端占用。在原客户端解除绑定，或选择另一个已有窗口。互斥只协调本服务实例，不能阻止人工操作或其他脚本。
+
+操作超时
+读表的服务端超时为 120 秒，其他工具为 60 秒，客户端也可能提前取消。先人工检查 SAP 当前画面与业务结果。超时不会撤销已经发生的操作。不要自动重试写入。重新绑定后再核对状态，读表可减少列数及每页行数。
+
+安装位置和配置
+程序和状态保存在 %LOCALAPPDATA%\SAPGUIStable，版本按内容摘要分目录。默认配置路径如下。
+Codex        %USERPROFILE%\.codex\config.toml
+WorkBuddy    %USERPROFILE%\.workbuddy\mcp.json
+Claude Code  %USERPROFILE%\.claude.json
+若设置了绝对路径 CODEX_HOME 或 CLAUDE_CONFIG_DIR，安装器使用相应目录。以日常启动客户端的账号和环境安装。
+
+升级、回滚与卸载
+1. 完成当前工作并退出相关客户端。解压新版，选 1 安装到指定客户端。重复安装相同程序不会产生额外回滚版本。
+2. 选 3 恢复所选客户端各自的上一版。仅首次安装时没有历史版本，请选 4 卸载。某个客户端无历史时可只选择有历史的客户端。回滚后重新打开客户端并确认连接。
+3. 选 4 移除选中客户端的托管项。仍被其他安装记录引用的版本保留。占用中的程序可能留在磁盘。卸载不会清除备份，也不会自动启用旧 Python 服务。
+4. 碰到同名配置、手工修改、损坏文件或版本缺失，请保留现场，联系维护人。旧版本损坏时请从可信发布包复核。不要直接覆盖整个配置或删除 state.json。已有非空配置的变更前备份保存在 backups 下，由当前 Windows 用户的 DPAPI 加密。它们仅用于故障恢复，日常回滚使用菜单 3。
+
+命令行示例（在解压目录用 PowerShell 运行）
+.\安装程序.exe status -clients all
+.\安装程序.exe install -clients codex,workbuddy,claude -arch 386
+.\安装程序.exe rollback -clients claude
+.\安装程序.exe uninstall -clients workbuddy
+Get-FileHash -Algorithm SHA256 .\安装程序.exe
+将输出与 SHA256SUMS.txt 中对应文件核对。
