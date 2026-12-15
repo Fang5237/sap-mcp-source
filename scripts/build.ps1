@@ -36,6 +36,10 @@ try {
         }
     }
     & (Join-Path $PSScriptRoot 'package.ps1') -Release $release
+    if(-not $SkipTests){
+        & python (Join-Path $PSScriptRoot 'check_install.py')
+        if($LASTEXITCODE){throw 'Isolated package verification failed'}
+    }
 } finally {
     $env:GOARCH=$priorArch
     $env:CGO_ENABLED=$priorCgo
