@@ -113,6 +113,44 @@ func TestLocalButtonConsent(t *testing.T) {
 	}
 }
 
+func TestBusinessConsentInvalidated(t *testing.T) {
+	for _, req := range []Request{
+		{"sap_press_button", json.RawMessage(`{"button_id":"B"}`)},
+		{"sap_send_key", json.RawMessage(`{"key":"Ctrl S"}`)},
+	} {
+		t.Run(req.Name, func(t *testing.T) {
+			f := fixtureSAP(t)
+			locked := false
+			f.c.readonly = func() bool { return locked }
+			if r := f.run("connect_existing", "{}"); r["ok"] != true {
+				t.Fatal(r)
+			}
+			f.values["button.Tooltip"] = "private-tip"
+			for _, code := range []string{"SCREEN_CHANGED", "READ_ONLY"} {
+				f.modal = false
+				asked := 0
+				f.c.confirm = func(body string) bool {
+					asked++
+					if req.Name == "sap_press_button" {
+						if !strings.Contains(body, "无法读取按钮文字") || !strings.Contains(body, "private-tip") {
+							t.Fatal(body)
+						}
+					} else if !strings.Contains(body, "VKey 11，通常为保存") {
+						t.Fatal(body)
+					}
+					f.modal = code == "SCREEN_CHANGED"
+					locked = code == "READ_ONLY"
+					return true
+				}
+				r := f.c.secure(req)
+				if asked != 1 || r["code"] != code || len(f.log) != 0 || strings.Contains(fmt.Sprint(r), "private-tip") {
+					t.Fatal(asked, r, f.log)
+				}
+			}
+		})
+	}
+}
+
 func TestSaveKeyConsent(t *testing.T) {
 	f := fixtureSAP(t)
 	f.c.readonly = func() bool { return false }
