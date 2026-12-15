@@ -29,7 +29,13 @@ if not ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
 root = pathlib.Path(__file__).resolve().parents[1]
 parser = distribution_parser()
 parser.add_argument("--dev", action="store_true")
+parser.add_argument(
+    "--cancel-cycles", type=int, default=1,
+    help="repeat compact-window cancellation, keyboard navigation and preview cancellation",
+)
 options = parser.parse_args()
+if options.cancel_cycles < 1:
+    parser.error("--cancel-cycles must be positive")
 release = options.dist / f"SAP-GUI-Stable-v{VERSION}"
 
 
@@ -43,11 +49,16 @@ def owned(hwnd, arg):
 def wait_for(fn):
     until = time.monotonic() + 12
     while time.monotonic() < until:
+        if proc.poll() is not None:
+            raise RuntimeError(f"Management center exited unexpectedly: {proc.returncode}")
         result = fn()
         if result:
             return result
         time.sleep(0.1)
-    raise RuntimeError("Management center did not reach expected state")
+    raise RuntimeError(
+        f"Management center timeout: exit={proc.poll()}, "
+        f"windows={[gui.GetClassName(h) for h in windows()]}"
+    )
 
 
 def windows():
@@ -322,7 +333,8 @@ def check_navigation(main, controls):
         "离线手册",
     } <= {gui.GetWindowText(h) for h in expected}
     dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(main))
-    for width, height in [(683, 330), (490, 300), (490, 270), (785, 690)]:
+    sizes = [(683, 330), (490, 300)] + [(490, 270), (785, 690)] * options.cancel_cycles
+    for width, height in sizes:
         gui.SetWindowPos(
             main,
             0,
@@ -588,8 +600,10 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             wait_for(lambda: not gui.IsWindow(modal) and gui.IsWindowEnabled(main))
             return content.encode("utf8")
 
-        preview_report(win32con.IDNO)
-        assert not reports.exists() and not missing.exists()
+        for _ in range(options.cancel_cycles):
+            preview_report(win32con.IDNO)
+            assert not reports.exists() and not missing.exists()
+        print("PASS diagnostic preview cancellations without writes", options.cancel_cycles)
 
         def denied_report():
             preview_report(win32con.IDYES)
