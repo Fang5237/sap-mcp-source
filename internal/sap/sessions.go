@@ -11,6 +11,8 @@ import (
 
 type controller struct {
 	binding  *binding
+	confirm  func(string) bool
+	readonly func() bool
 	apps     func() ([]node, error)
 	identify func(node) (identity, error)
 	lookup   func(args) (login, error)

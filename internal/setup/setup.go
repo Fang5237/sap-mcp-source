@@ -106,8 +106,13 @@ func current(h []string) string {
 	return h[len(h)-1]
 }
 func (env Environment) pathValid(p string) bool {
-	version, digest, ok := strings.Cut(filepath.Base(filepath.Dir(p)), "-")
-	if !ok || version == "" || len(digest) != 16 {
+	dir := filepath.Base(filepath.Dir(p))
+	i := strings.LastIndexByte(dir, '-')
+	if i < 1 {
+		return false
+	}
+	digest := dir[i+1:]
+	if len(digest) != 16 {
 		return false
 	}
 	if _, err := hex.DecodeString(digest); err != nil {

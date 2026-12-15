@@ -13,10 +13,10 @@ import (
 
 func TestContract(t *testing.T) {
 	required := strings.Fields("health_check list_instances list_connections connect connect_existing disconnect get_session_info get_screen_info execute_transaction send_key read_field set_field set_batch_fields press_button select_checkbox read_table")
-	if len(Tools()) != len(required) {
+	if len(legacyTools()) != len(required) {
 		t.Fatal("tool count")
 	}
-	for i, s := range Tools() {
+	for i, s := range legacyTools() {
 		if s.Name != "sap_"+required[i] {
 			t.Fatalf("tool changed: %s", s.Name)
 		}

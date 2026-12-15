@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "1.0.0"
+const Version = "2.0.0-rc.1"
 const Name = "sap-gui-stable"
 
 type Result = map[string]any
@@ -45,7 +45,7 @@ func tool(name, desc string, read, destructive bool, props Result, required ...s
 	return Spec{"sap_" + name, desc, schema, read, destructive}
 }
 func str(desc string) Result { return property("string", desc) }
-func Tools() []Spec {
+func legacyTools() []Spec {
 	return []Spec{
 		tool("health_check", "检查 SAP GUI 进程、权限、COM、脚本及登录状态。首次使用或连接故障时先调用。", true, false, nil),
 		tool("list_instances", "列出 SAP GUI 进程、可见窗口及权限级别。", true, false, nil),
@@ -85,11 +85,11 @@ func fail(code, msg string) error { return &fault{code, msg} }
 func invalid(msg string) error    { return fail("INVALID_ARGUMENT", msg) }
 
 type args struct {
-	strings               map[string]string
-	integers              map[string]int
-	fields                []field
-	selected, columnsOnly bool
-	columns               []string
+	strings                        map[string]string
+	integers                       map[string]int
+	fields                         []field
+	selected, columnsOnly, details bool
+	columns                        []string
 }
 type field struct{ id, value string }
 
@@ -183,7 +183,9 @@ func parse(req Request) (args, error) {
 			if json.Unmarshal(v, &b) != nil {
 				return bad
 			}
-			if k == "selected" {
+			if k == "include_details" {
+				a.details = b
+			} else if k == "selected" {
 				a.selected = b
 			} else {
 				a.columnsOnly = b

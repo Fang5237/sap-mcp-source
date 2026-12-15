@@ -20,10 +20,13 @@ func server(h *host.Host) *mcp.Server {
 		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Instructions: "先检查健康状态，再列出连接，优先绑定已有空闲会话。保存、提交、过账或切换有未保存数据的窗口，必须由用户明确授权。不要在消息中索取密码。操作超时请核实 SAP 实际状态，不要自动重试。读取长表请分页。",
 	})
-	for _, spec := range sap.Tools() {
+	for _, spec := range sap.VisibleTools() {
 		s.AddTool(&mcp.Tool{Name: spec.Name, Description: spec.Description, InputSchema: spec.Schema,
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: spec.ReadOnly, DestructiveHint: &spec.Destructive}},
 			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				if !sap.Allowed(spec.Name, sap.ReadOnly()) {
+					return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "当前为只读模式"}}}, nil
+				}
 				r := h.Run(ctx, sap.Request{Name: spec.Name, Args: req.Params.Arguments})
 				b, e := json.Marshal(r)
 				if e != nil {

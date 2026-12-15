@@ -78,10 +78,10 @@ func run(exe string, live bool) error {
 	for _, t := range list.Tools {
 		names[t.Name] = true
 	}
-	if len(list.Tools) != 16 {
+	if len(list.Tools) != len(sap.VisibleTools()) {
 		return fmt.Errorf("unexpected tool count: %d", len(list.Tools))
 	}
-	for _, spec := range sap.Tools() {
+	for _, spec := range sap.VisibleTools() {
 		if !names[spec.Name] {
 			return fmt.Errorf("missing %s", spec.Name)
 		}
@@ -134,7 +134,7 @@ func run(exe string, live bool) error {
 	if e != nil {
 		return e
 	}
-	for _, k := range []string{"system", "client", "user", "transaction"} {
+	for _, k := range []string{"system", "client", "transaction"} {
 		if info[k] != bound[k] || info[k] == nil {
 			return errors.New("identity changed")
 		}

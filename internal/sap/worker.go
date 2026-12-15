@@ -48,7 +48,7 @@ func Worker(input io.Reader, output io.Writer) error {
 			if !ok {
 				return nil
 			}
-			response := c.execute(req)
+			response := c.secure(req)
 			if e := enc.Encode(response); e != nil {
 				return e
 			}
