@@ -12,12 +12,12 @@ import (
 func extensions() []Spec {
 	job := Result{"job_id": str("当前客户端的导出任务编号")}
 	return []Spec{
-		tool("get_screen_tree", "查看活动窗口控件结构，不返回文本和值", true, false, nil),
-		tool("find_control", "按技术路径或控件类型搜索", true, false, Result{"query": str("搜索词")}, "query"),
+		tool("get_screen_tree", "查看活动窗口控件结构，不返回文本和值", true, false, controlParams(false)),
+		tool("find_control", "按关联标签、名称、技术路径或类型搜索，按匹配程度列出候选，不返回原文", true, false, controlParams(true), "query"),
 		tool("get_status_bar", "查看状态消息类别和编号", true, false, nil),
 		tool("get_popup", "检查是否有活动弹窗，不返回内容", true, false, nil),
-		tool("list_tables", "查找当前窗口表格", true, false, nil),
-		tool("get_selection_screen", "列出筛选字段和复选框", true, false, nil),
+		tool("list_tables", "查找当前窗口表格", true, false, controlParams(false)),
+		tool("get_selection_screen", "列出筛选字段和复选框", true, false, controlParams(false)),
 		tool("wait_ready", "等待当前会话就绪", true, false, nil),
 		tool("get_table_summary", "查看表格行数和技术列名", true, false, Result{"table_id": str("表格路径")}, "table_id"),
 		tool("export_excel", "确认后在本机导出表格，轮询进度，不向 AI 返回单元格", false, false, Result{"table_id": str("表格路径"), "columns": Result{"type": "array", "items": str("列名")}, "start_row": property("integer", "首行，从0开始"), "max_rows": property("integer", "最多行数，默认全部")}, "table_id"),
@@ -41,65 +41,6 @@ func audit(name string, r Result) {
 	}
 	defer f.Close()
 	json.NewEncoder(f).Encode(Result{"time": now.Format(time.RFC3339), "tool": name, "ok": r["ok"], "code": r["code"]})
-}
-func inspectTree(root node, mode, q string) Result {
-	rows := []Result{}
-	seen := 0
-	cut := false
-	q = strings.ToLower(q)
-	deadline := time.Now().Add(8 * time.Second)
-	var walk func(node, int)
-	walk = func(n node, d int) {
-		if seen >= 800 || len(rows) >= 250 || time.Now().After(deadline) {
-			cut = true
-			return
-		}
-		seen++
-		id, typ := text(n, "Id"), text(n, "Type")
-		if i := strings.Index(id, "wnd["); i >= 0 {
-			id = id[i:]
-		}
-		table := typ == "GuiTableControl" || typ == "GuiGridView" || (typ == "GuiShell" && text(n, "SubType") == "GridView")
-		show := true
-		switch mode {
-		case "sap_list_tables":
-			show = table
-		case "sap_get_selection_screen":
-			show = typ == "GuiTextField" || typ == "GuiCTextField" || typ == "GuiCheckBox" || typ == "GuiComboBox" || typ == "GuiRadioButton"
-		case "sap_find_control":
-			show = strings.Contains(strings.ToLower(id+" "+typ), q)
-		}
-		if show && id != "" && typ != "GuiPasswordField" {
-			rows = append(rows, Result{"id": id, "type": typ, "depth": d})
-		}
-		if table {
-			return
-		}
-		if d >= 16 {
-			cut = true
-			return
-		}
-		list, count, e := collection(n, "Children")
-		if e != nil {
-			return
-		}
-		defer list.release()
-		for i := 0; i < count; i++ {
-			if seen >= 800 || len(rows) >= 250 || time.Now().After(deadline) {
-				cut = true
-				break
-			}
-			child, e := item(list, i)
-			if e != nil {
-				cut = true
-				continue
-			}
-			walk(child, d+1)
-			child.release()
-		}
-	}
-	walk(root, 0)
-	return Success(Result{"controls": rows, "truncated": cut, "count": len(rows)})
 }
 func (c *controller) extension(n string, a args) Result {
 	switch n {
@@ -157,10 +98,13 @@ func (c *controller) extension(n string, a args) Result {
 		all := append(r["controls"].([]Result), tables["controls"].([]Result)...)
 		r["controls"] = all
 		r["count"] = len(all)
+		delete(r, "next_offset")
+		delete(r, "has_more")
+		r["scan_incomplete"] = r["scan_incomplete"] == true || tables["scan_incomplete"] == true
 		r["truncated"] = r["truncated"] == true || tables["truncated"] == true
 		return r
 	}
-	return inspectTree(root, n, a.s("query"))
+	return controlPage(root, n, a.s("query"), a.i("offset"), a.i("page_size"))
 }
 
 func (c *controller) inventory(root node) Result {

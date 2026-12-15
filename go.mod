@@ -11,6 +11,7 @@ require (
 	github.com/tidwall/sjson v1.2.5
 	github.com/xuri/excelize/v2 v2.10.0
 	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.30.0
 )
 
 require (
@@ -31,7 +32,6 @@ require (
 	golang.org/x/net v0.46.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sync v0.20.0 // indirect
-	golang.org/x/text v0.30.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	gopkg.in/Knetic/govaluate.v3 v3.0.0 // indirect
 )

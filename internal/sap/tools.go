@@ -171,13 +171,13 @@ func parse(req Request) (args, error) {
 				}
 				val = string(v)
 			}
-			if strings.IndexByte(val, 0) >= 0 {
+			if strings.IndexByte(val, 0) >= 0 || k == "query" && (len(val) > 512 || normalizedControl(val) == "") {
 				return bad
 			}
 			a.strings[k] = val
 		case "integer":
 			n, e := strconv.ParseInt(string(v), 10, 32)
-			if e != nil || n < 0 {
+			if e != nil || n < 0 || k == "page_size" && (n < 1 || n > controlLimit) {
 				return bad
 			}
 			a.integers[k] = int(n)
