@@ -45,6 +45,134 @@ def windows():
     return result
 
 
+def check_navigation(main, controls):
+    # Post only to the isolated management window. Never inject system-wide input.
+    from ctypes import wintypes
+
+    class ThreadInfo(ctypes.Structure):
+        _fields_ = [
+            ("size", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("active", wintypes.HWND),
+            ("focus", wintypes.HWND),
+            ("other", wintypes.HWND * 4),
+            ("caret", wintypes.RECT),
+        ]
+
+    thread, pid = win32process.GetWindowThreadProcessId(main)
+    assert pid == proc.pid
+    info = ThreadInfo()
+    info.size = ctypes.sizeof(info)
+
+    def focus():
+        assert ctypes.windll.user32.GetGUIThreadInfo(thread, ctypes.byref(info))
+        return info.focus
+
+    viewport = next(h for h in controls if "ScrollView" in gui.GetClassName(h))
+    expected = {
+        h
+        for h in controls
+        if gui.IsWindowVisible(h)
+        and gui.IsWindowEnabled(h)
+        and gui.GetWindowLong(h, win32con.GWL_STYLE) & win32con.WS_TABSTOP
+    }
+    assert len(expected) == 16, len(expected)
+    assert {
+        "Codex",
+        "WorkBuddy",
+        "Claude",
+        "安装 / 修复",
+        "回退上一版",
+        "卸载",
+        "切换权限",
+        "选择导出位置",
+        "本机自检",
+        "检查 SAP",
+        "导出目录",
+        "操作记录",
+        "诊断包",
+        "离线手册",
+    } <= {gui.GetWindowText(h) for h in expected}
+    dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(main))
+    for width, height in [(683, 330), (490, 300), (490, 270), (785, 690)]:
+        gui.SetWindowPos(
+            main,
+            0,
+            0,
+            0,
+            width * dpi // 96,
+            height * dpi // 96,
+            win32con.SWP_NOMOVE | win32con.SWP_NOZORDER,
+        )
+        time.sleep(0.35)
+        actual = gui.GetWindowRect(main)
+        assert (
+            abs(actual[2] - actual[0] - width * dpi // 96) <= 1
+            and abs(actual[3] - actual[1] - height * dpi // 96) <= 1
+        ), actual
+        assert not gui.GetWindowLong(viewport, win32con.GWL_STYLE) & win32con.WS_HSCROLL
+        seen = set()
+        for _ in range(len(expected) + 3):
+            current = focus()
+            assert current in controls, (current, expected)
+            gui.PostMessage(current, win32con.WM_KEYDOWN, win32con.VK_TAB, 1)
+            wait_for(lambda: focus() != current)
+            time.sleep(0.05)
+            now = focus()
+            assert now in controls
+            seen.add(now)
+            x, y = gui.ClientToScreen(viewport, (0, 0))
+            _, _, w, h = gui.GetClientRect(viewport)
+            x_left, t, r, b = gui.GetWindowRect(now)
+            assert x <= x_left < r <= x + w and y <= t < b <= y + h, (
+                gui.GetClassName(now),
+                gui.GetWindowText(now)[:14],
+                (x_left, t, r, b),
+                (x, y, w, h),
+            )
+            if gui.GetWindowText(now) == "离线手册":
+                snapshot(main, f"center-tab-{width}.png")
+            if expected <= seen:
+                break
+        assert expected <= seen, [gui.GetClassName(h) for h in expected - seen]
+        print(
+            "PASS Tab",
+            len(expected),
+            "controls",
+            width,
+            height,
+            "logical pixels, DPI",
+            dpi,
+        )
+        if height == 270:
+            probe = next(h for h in expected if gui.GetWindowText(h) == "本机自检")
+            gui.PostMessage(probe, win32con.BM_CLICK, 0, 0)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                button = focus()
+                if (
+                    button
+                    and gui.IsChild(main, button)
+                    and gui.GetWindowText(button) == "取消检测"
+                ):
+                    x, y = gui.ClientToScreen(viewport, (0, 0))
+                    _, _, w, h = gui.GetClientRect(viewport)
+                    x_left, t, r, b = gui.GetWindowRect(button)
+                    if x <= x_left < r <= x + w and y <= t < b <= y + h:
+                        gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
+                        break
+                time.sleep(0.005)
+            else:
+                raise AssertionError("cancel button did not receive visible focus")
+            wait_for(
+                lambda: (
+                    focus() in expected and gui.GetClassName(focus()).lower() == "edit"
+                )
+            )
+            assert "检测已取消" in edit_text(focus())
+            print("PASS cancel local check and return focus to status")
+
+
 def snapshot(hwnd, name):
     left, top, right, bottom = gui.GetWindowRect(hwnd)
     width, height = right - left, bottom - top
@@ -111,6 +239,17 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             )
         )
         time.sleep(0.5)
+        from win32api import GetMonitorInfo, MonitorFromWindow
+
+        left, top, right, bottom = GetMonitorInfo(MonitorFromWindow(main, 2))["Work"]
+        x_left, t, r, b = gui.GetWindowRect(main)
+        assert left <= x_left < r <= right and top <= t < b <= bottom, (x_left, t, r, b)
+        print(
+            "PASS initial window",
+            (x_left, t, r, b),
+            "work area",
+            (left, top, right, bottom),
+        )
         snapshot(main, "center.png")
         controls = []
         gui.EnumChildWindows(main, owned, controls)
@@ -176,6 +315,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         )
         time.sleep(0.35)
         snapshot(main, "center-compact.png")
+        check_navigation(main, controls)
         reports = pathlib.Path(d) / "SAPGUIStable/diagnostics"
         for answer in (win32con.IDNO, win32con.IDYES):
             click("诊断包")
