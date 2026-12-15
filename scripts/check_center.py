@@ -1,6 +1,6 @@
 """Exercise only the packaged management window under a disposable Windows profile."""
 
-from release_version import VERSION
+from release_version import VERSION, distribution_parser
 import zipfile
 import ctypes
 import json
@@ -8,7 +8,6 @@ import tomllib
 import os
 import pathlib
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -28,7 +27,10 @@ if not __debug__:
 if not ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
     ctypes.windll.user32.SetProcessDPIAware()
 root = pathlib.Path(__file__).resolve().parents[1]
-release = root / f"dist/SAP-GUI-Stable-v{VERSION}"
+parser = distribution_parser()
+parser.add_argument("--dev", action="store_true")
+options = parser.parse_args()
+release = options.dist / f"SAP-GUI-Stable-v{VERSION}"
 
 
 def owned(hwnd, arg):
@@ -380,7 +382,7 @@ def snapshot(hwnd, name):
 
 (root / "build").mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
-    if "--dev" not in sys.argv:
+    if not options.dev:
         archive_path = pathlib.Path(str(release) + ".zip")
         release = pathlib.Path(d) / "解压 测试"
         with zipfile.ZipFile(archive_path) as z:
@@ -395,7 +397,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         CLAUDE_CONFIG_DIR=d,
     )
     (root / "build").mkdir(exist_ok=True)
-    if "--dev" in sys.argv:
+    if options.dev:
         subprocess.run(
             [release / "安装程序.exe", "install", "-clients", "all", "-arch", "amd64"],
             env=env,
@@ -409,7 +411,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
     proc = subprocess.Popen(
         [
             root / "build/checkcenter.exe"
-            if "--dev" in sys.argv
+            if options.dev
             else release / "管理中心.exe"
         ],
         env=env,
@@ -449,7 +451,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             )
             return buf.value
 
-        if "--dev" not in sys.argv:
+        if not options.dev:
             check_first_install(
                 main, controls, click, edit_text, pathlib.Path(d), release
             )
@@ -473,7 +475,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         )
         time.sleep(0.3)
         snapshot(main, "center-check.png")
-        if "--dev" not in sys.argv:
+        if not options.dev:
             click("安装 / 修复")
             modal = wait_for(
                 lambda: next(

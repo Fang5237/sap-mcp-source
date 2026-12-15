@@ -6,10 +6,10 @@ import subprocess
 import tempfile
 import tomllib
 import zipfile
-from release_version import VERSION
+from release_version import VERSION, distribution_parser
 
 P = pathlib.Path
-archive = P(f"dist/SAP-GUI-Stable-v{VERSION}.zip").resolve()
+archive = distribution_parser().parse_args().dist / f"SAP-GUI-Stable-v{VERSION}.zip"
 if not __debug__:
     raise RuntimeError("Run without -O")
 
@@ -204,7 +204,7 @@ def check(env, single=False):
     assert one != apply("install", "-arch", "amd64")
     assert one == apply("rollback")
     apply("uninstall")
-    baseline = archive.with_name("SAP-GUI-Stable-v1.0.0.zip")
+    baseline = P(__file__).resolve().parents[1] / "dist/SAP-GUI-Stable-v1.0.0.zip"
     if baseline.exists():
         old = home / "baseline"
         assert (

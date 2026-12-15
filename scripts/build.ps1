@@ -1,10 +1,29 @@
 ﻿[CmdletBinding()]
-param([switch]$SkipTests)
+param(
+    [switch]$SkipTests,
+    [ValidateNotNullOrEmpty()][string]$SigningThumbprint,
+    [ValidateNotNullOrEmpty()][string]$TimestampServer
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $version = & python (Join-Path $PSScriptRoot 'release_version.py')
 if ($LASTEXITCODE -or !$version) { throw 'Cannot read service version' }
 $release = Join-Path $root "dist\SAP-GUI-Stable-v$version"
+$signing = @{}
+if ($TimestampServer -and !$SigningThumbprint) { throw 'TimestampServer requires SigningThumbprint' }
+if ($SigningThumbprint) {
+    if ($SkipTests) { throw 'Signed builds require tests' }
+    if ($TimestampServer -and (![Uri]::IsWellFormedUriString($TimestampServer, 'Absolute') -or
+        ([Uri]$TimestampServer).Scheme -notin 'http','https' -or ([Uri]$TimestampServer).UserInfo)) {
+        throw 'Expected an HTTP or HTTPS timestamp server URL without credentials'
+    }
+    . (Join-Path $PSScriptRoot 'signing.ps1')
+    $signing.Certificate = Get-ReleaseCertificate $SigningThumbprint
+    $signing.TimestampServer = $TimestampServer
+    $buildID = [guid]::NewGuid().ToString('N')
+    $destination = Join-Path $root "dist\pending-$buildID"
+    $release = Join-Path $destination "SAP-GUI-Stable-v$version"
+}
 $priorArch = $env:GOARCH
 $priorCgo = $env:CGO_ENABLED
 function Invoke-CheckedGo {
@@ -37,10 +56,15 @@ try {
             Invoke-CheckedGo run ./cmd/probe (Join-Path $release "bin\windows-$arch\sap-gui-stable.exe")
         }
     }
-    & (Join-Path $PSScriptRoot 'package.ps1') -Release $release
+    & (Join-Path $PSScriptRoot 'package.ps1') -Release $release @signing
     if(-not $SkipTests){
-        & python (Join-Path $PSScriptRoot 'check_install.py')
+        & python (Join-Path $PSScriptRoot 'check_install.py') --dist (Split-Path -Parent $release)
         if($LASTEXITCODE){throw 'Isolated package verification failed'}
+    }
+    if ($SigningThumbprint) {
+        $validated = Join-Path $root "dist\signed-$buildID"
+        [IO.Directory]::Move($destination, $validated)
+        Write-Output "Validated signed distribution $validated"
     }
 } finally {
     $env:GOARCH=$priorArch

@@ -1,7 +1,10 @@
 """Check client discovery with disposable profiles. WorkBuddy CLI uses an explicit config and list observer."""
 
-from release_version import VERSION
+from release_version import VERSION, distribution_parser
 import json
+import os
+import pathlib
+import tempfile
 import shutil
 import subprocess as sp
 import sys
@@ -9,10 +12,11 @@ import threading
 import time
 
 name = "sap-gui-stable"
-if sys.argv[-1] not in ("claude", "codex", "workbuddy"):
-    raise SystemExit("choose claude, codex or workbuddy")
-buddy = sys.argv[-1] == "workbuddy"
-claude = sys.argv[-1] != "codex"
+parser = distribution_parser()
+parser.add_argument("client", choices=("claude", "codex", "workbuddy"))
+options = parser.parse_args()
+buddy = options.client == "workbuddy"
+claude = options.client != "codex"
 cmd = (
     [
         shutil.which("claude"),
@@ -27,9 +31,6 @@ cmd = (
     if claude
     else [shutil.which("codex.cmd"), "app-server"]
 )
-import os
-import pathlib
-import tempfile
 
 sandbox = tempfile.TemporaryDirectory(prefix="sap-client-")
 home = sandbox.name
@@ -59,13 +60,7 @@ env.update(
     APPDATA=home,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
 )
-setup = (
-    pathlib.Path(__file__)
-    .resolve()
-    .parents[1]
-    .joinpath(f"dist/SAP-GUI-Stable-v{VERSION}/安装程序.exe")
-    .resolve()
-)
+setup = options.dist / f"SAP-GUI-Stable-v{VERSION}/安装程序.exe"
 if buddy:
     cli = next(
         (pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs/WorkBuddy/versions").glob(
@@ -86,7 +81,7 @@ if buddy:
         "--strict-mcp-config",
     ]
 sp.run(
-    [setup, "install", "-arch", "amd64", "-clients", sys.argv[-1]],
+    [setup, "install", "-arch", "amd64", "-clients", options.client],
     env=env,
     cwd=home,
     check=True,
@@ -164,7 +159,7 @@ try:
             items = [s for s in r.get("mcpServers", []) if s["name"] == name]
             if items and items[0]["status"] == "connected":
                 break
-        print(sys.argv[-1], [(s["status"], len(s.get("tools", []))) for s in items])
+        print(options.client, [(s["status"], len(s.get("tools", []))) for s in items])
         assert (
             items
             and items[0]["status"] == "connected"

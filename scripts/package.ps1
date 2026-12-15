@@ -1,8 +1,13 @@
-﻿param([Parameter(Mandatory)][string]$Release)
+﻿param([Parameter(Mandatory)][string]$Release, $Certificate, [string]$TimestampServer)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $utf8=[Text.UTF8Encoding]::new($false)
 $files=@('管理中心.exe','安装程序.exe','bin/windows-386/sap-gui-stable.exe','bin/windows-amd64/sap-gui-stable.exe')
+if ($Certificate) {
+    . (Join-Path $PSScriptRoot 'signing.ps1')
+    $paths = foreach ($name in $files) { Join-Path $Release $name }
+    Invoke-ReleaseSigning $paths $Certificate $TimestampServer
+}
 $docNames=[string[]](Get-ChildItem (Join-Path $root 'docs') -File | Where-Object { $_.Extension -in '.txt','.html','.png' } | Select-Object -ExpandProperty Name)
 [Array]::Sort($docNames,[StringComparer]::Ordinal)
 foreach($docName in $docNames){
@@ -10,15 +15,20 @@ foreach($docName in $docNames){
     Copy-Item -LiteralPath $doc.FullName -Destination $Release -Force
     $files+=$doc.Name
 }
+if ($Certificate) { Update-SignedReleaseNotes $Release }
 $modules=go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/setup ./cmd/sap-gui-stable ./cmd/center
 if($LASTEXITCODE){throw 'Cannot enumerate Go dependencies'}
 $modules+=('Go runtime|'+(go env GOROOT))
-$licenses=foreach($line in ($modules | Sort-Object -Unique)){
+$orderedModules = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($moduleLine in $modules) { [void]$orderedModules.Add($moduleLine) }
+$licenses=foreach($line in $orderedModules){
     if(!$line){continue}
     $label,$dir=$line.Split('|',2)
     $notices=Get-ChildItem -LiteralPath $dir -File | Where-Object {$_.Name -match '^(LICEN[CS]E|NOTICE)(\..*)?$'}
     if(!$notices){throw "No license for $label"}
-    foreach($item in $notices){$label; [IO.File]::ReadAllText($item.FullName); ''}
+    $noticePaths = [string[]]@($notices | Select-Object -ExpandProperty FullName)
+    [Array]::Sort($noticePaths,[StringComparer]::Ordinal)
+    foreach($noticePath in $noticePaths){$label; [IO.File]::ReadAllText($noticePath); ''}
 }
 [IO.File]::WriteAllLines((Join-Path $Release 'THIRD-PARTY.txt'),[string[]]$licenses,$utf8)
 $files+='THIRD-PARTY.txt'
@@ -27,6 +37,7 @@ $lines=foreach($name in $files){
 }
 [IO.File]::WriteAllLines((Join-Path $Release 'SHA256SUMS.txt'),[string[]]$lines,$utf8)
 $files+='SHA256SUMS.txt'
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=$Release+'.zip'
 $temp=$zip+'.'+[guid]::NewGuid().ToString('N')
@@ -44,6 +55,26 @@ try {
             } finally { $inputFile.Dispose() }
         }
     } finally {$archive.Dispose()}
+    if ($Certificate) {
+        $archive = [IO.Compression.ZipFile]::OpenRead($temp)
+        try {
+            foreach ($line in $lines) {
+                $digest,$member = $line -split '  ',2
+                if (!$member.EndsWith('.exe')) { continue }
+                $path = $temp + '.exe'
+                try {
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($member),$path)
+                    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $digest) {
+                        throw "Archived executable changed: $member"
+                    }
+                    $signature = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop
+                    Assert-ReleaseSignature $signature $Certificate.Thumbprint ([bool]$TimestampServer)
+                } finally {
+                    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+                }
+            }
+        } finally { $archive.Dispose() }
+    }
     Move-Item -LiteralPath $temp -Destination $zip -Force
 } finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }
