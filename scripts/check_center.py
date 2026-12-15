@@ -30,6 +30,10 @@ root = pathlib.Path(__file__).resolve().parents[1]
 parser = distribution_parser()
 parser.add_argument("--dev", action="store_true")
 parser.add_argument(
+    "--restore-after-cancel", action="store_true",
+    help="minimize and restore the isolated center after each cancelled local check",
+)
+parser.add_argument(
     "--cancel-cycles", type=int, default=1,
     help="repeat compact-window cancellation, keyboard navigation and preview cancellation",
 )
@@ -292,22 +296,52 @@ def check_navigation(main, controls):
         assert ctypes.windll.user32.GetGUIThreadInfo(thread, ctypes.byref(info))
         return info.focus
 
-    def focused_control(previous=None):
+    def focus_state():
+        foreground = gui.GetForegroundWindow()
+        return (
+            f"size={width}x{height}, step={step}, active={info.active == main}, "
+            f"foreground={foreground == main}, minimized={bool(gui.IsIconic(main))}, "
+            f"focus={info.focus}"
+        )
+
+    def focused_control(previous=None, *, cancelled=False):
         # Focus may briefly be unset while Windows transfers it between children.
         def ready():
             h = focus()
-            return h if h in controls and h != previous else None
+            if h not in controls or h == previous or info.active != main:
+                return None
+            if cancelled and (
+                h not in expected
+                or gui.GetClassName(h).lower() != "edit"
+                or "检测已取消" not in edit_text(h)
+            ):
+                return None
+            return h
 
         try:
             return wait_for(ready)
         except RuntimeError as exc:
-            raise AssertionError(
-                f"Tab transfer failed: exit={proc.poll()}, active={info.active == main}, "
-                f"focus={info.focus}, previous={previous}, foreground={gui.GetForegroundWindow() == main}, "
-                f"windows={[gui.GetClassName(h) for h in windows()]}"
-            ) from exc
+            if proc.poll() is not None:
+                raise
+            stage = "cancel status" if cancelled else "Tab transfer"
+            if info.active != main and gui.GetForegroundWindow() != main:
+                stage += " (window inactive at timeout)"
+            raise AssertionError(f"{stage} failed: {focus_state()}, previous={previous}") from exc
 
     viewport = next(h for h in controls if "ScrollView" in gui.GetClassName(h))
+
+    def restore_window():
+        gui.PostMessage(main, win32con.WM_SYSCOMMAND, win32con.SC_MINIMIZE, 0)
+        wait_for(lambda: gui.IsIconic(main))
+        gui.PostMessage(main, win32con.WM_SYSCOMMAND, win32con.SC_RESTORE, 0)
+        wait_for(lambda: not gui.IsIconic(main))
+
+    def in_view(control):
+        x, y = gui.ClientToScreen(viewport, (0, 0))
+        _, _, w, h = gui.GetClientRect(viewport)
+        left, top, right, bottom = gui.GetWindowRect(control)
+        return x <= left < right <= x + w and y <= top < bottom <= y + h
+
     expected = {
         h
         for h in controls
@@ -334,7 +368,7 @@ def check_navigation(main, controls):
     } <= {gui.GetWindowText(h) for h in expected}
     dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(main))
     sizes = [(683, 330), (490, 300)] + [(490, 270), (785, 690)] * options.cancel_cycles
-    for width, height in sizes:
+    for step, (width, height) in enumerate(sizes, 1):
         gui.SetWindowPos(
             main,
             0,
@@ -393,22 +427,29 @@ def check_navigation(main, controls):
                     and gui.IsChild(main, button)
                     and gui.GetWindowText(button) == "取消检测"
                 ):
-                    x, y = gui.ClientToScreen(viewport, (0, 0))
-                    _, _, w, h = gui.GetClientRect(viewport)
-                    x_left, t, r, b = gui.GetWindowRect(button)
-                    if x <= x_left < r <= x + w and y <= t < b <= y + h:
+                    if in_view(button):
                         gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
                         break
                 time.sleep(0.005)
             else:
-                raise AssertionError("cancel button did not receive visible focus")
-            wait_for(
-                lambda: (
-                    focus() in expected and gui.GetClassName(focus()).lower() == "edit"
-                )
-            )
-            assert "检测已取消" in edit_text(focus())
+                raise AssertionError(f"cancel button did not receive visible focus: {focus_state()}")
+            status = focused_control(cancelled=True)
             print("PASS cancel local check and return focus to status")
+            if options.restore_after_cancel:
+                was_foreground = gui.GetForegroundWindow() == main
+                restore_window()
+                restored = focused_control(cancelled=True)
+                assert restored == status, focus_state()
+                time.sleep(0.35)  # let the restored layout finish scrolling
+                assert focus() == status and in_view(status), focus_state()
+                assert "检测已取消" in edit_text(status)
+                gui.PostMessage(status, win32con.WM_KEYDOWN, win32con.VK_TAB, 1)
+                focused_control(status)
+                restore_window()
+                time.sleep(0.35)
+                assert focused_control() in expected and info.focus != status, focus_state()
+                print("PASS restored visible status and respected Tab away",
+                      f"was_foreground={was_foreground}")
 
 
 def snapshot(hwnd, name):

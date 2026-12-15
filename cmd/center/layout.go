@@ -26,17 +26,43 @@ func placeCenter(w *walk.MainWindow) {
 	}
 }
 
-// Native Tab traversal can focus a widget outside the visible scroll area.
-func followFocus(view *walk.ScrollView, parent walk.Container) {
+// Windows can clear focus before reporting the minimized bounds. Remember the
+// last focused control while visible, ignoring Walk's fallback during layout.
+func followFocus(w *walk.MainWindow, view *walk.ScrollView, status *walk.TextEdit) {
+	var minimized, onStatus bool
+	watchFocus(view, func(child walk.Widget) {
+		if !minimized && !win.IsIconic(w.Handle()) {
+			onStatus = child == status
+			reveal(view, child)
+		}
+	})
+	w.BoundsChanged().Attach(func() {
+		if win.IsIconic(w.Handle()) {
+			minimized = true
+		} else if minimized {
+			minimized = false
+			if onStatus {
+				w.Synchronize(func() {
+					if w.Handle() != 0 && win.GetActiveWindow() == w.Handle() && !win.IsIconic(w.Handle()) {
+						status.SetFocus()
+						reveal(view, status)
+					}
+				})
+			}
+		}
+	})
+}
+
+func watchFocus(parent walk.Container, focused func(walk.Widget)) {
 	children := parent.Children()
 	for i := 0; i < children.Len(); i++ {
 		child := children.At(i)
 		if group, ok := child.(walk.Container); ok {
-			followFocus(view, group)
+			watchFocus(group, focused)
 		}
 		child.FocusedChanged().Attach(func() {
 			if child.Focused() {
-				reveal(view, child)
+				focused(child)
 			}
 		})
 	}

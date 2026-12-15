@@ -238,7 +238,7 @@ func main() {
 		return
 	}
 	placeCenter(w)
-	followFocus(viewport, viewport)
+	followFocus(w, viewport, status)
 	w.Show()
 	w.Closing().Attach(func(prevent *bool, _ walk.CloseReason) {
 		if applying {
