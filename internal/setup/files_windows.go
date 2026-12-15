@@ -15,6 +15,25 @@ import (
 
 var replaceFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
 
+var restoreFailed = errors.New("未能恢复全部原配置，请停止操作并联系 IT 核对本地备份")
+
+// MaintenanceMessage keeps recovery errors visible even when the original
+// failure was a common Windows I/O error.
+func MaintenanceMessage(err error) string {
+	switch {
+	case errors.Is(err, restoreFailed):
+		return restoreFailed.Error()
+	case errors.Is(err, windows.ERROR_DISK_FULL), errors.Is(err, windows.ERROR_HANDLE_DISK_FULL):
+		return "磁盘空间不足。请释放本地磁盘空间后重试。"
+	case errors.Is(err, windows.ERROR_SHARING_VIOLATION), errors.Is(err, windows.ERROR_LOCK_VIOLATION):
+		return "文件正在使用。请完全退出相关客户端和配置编辑器后重试。"
+	case errors.Is(err, os.ErrPermission), errors.Is(err, windows.ERROR_WRITE_PROTECT):
+		return "文件或目录不可读写。请退出相关客户端，检查当前用户的目录权限，仍无法操作时联系 IT。"
+	default:
+		return err.Error()
+	}
+}
+
 func read(path string) ([]byte, error) {
 	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
@@ -115,6 +134,9 @@ func (ch change) commit() error {
 	return publish(ch.path, ch.after, ch.before != nil)
 }
 func transact(root string, changes []change) error {
+	return transactWith(root, changes, change.commit)
+}
+func transactWith(root string, changes []change, commit func(change) error) error {
 	dir := filepath.Join(root, "backups", time.Now().Format("20060102-150405.000000000"))
 	for _, ch := range changes {
 		if len(ch.before) == 0 {
@@ -129,7 +151,7 @@ func transact(root string, changes []change) error {
 		}
 	}
 	for i, ch := range changes {
-		if e := ch.commit(); e != nil {
+		if e := commit(ch); e != nil {
 			rollback := []error{fmt.Errorf("%s: %w", ch.client, e)}
 			for j := i - 1; j >= 0; j-- {
 				prior := changes[j]
@@ -138,9 +160,12 @@ func transact(root string, changes []change) error {
 					break
 				}
 				prior.before, prior.after = prior.after, prior.before
-				if err := prior.commit(); err != nil {
+				if err := commit(prior); err != nil {
 					rollback = append(rollback, fmt.Errorf("%s 恢复失败: %w", prior.client, err))
 				}
+			}
+			if len(rollback) > 1 {
+				rollback = append(rollback, restoreFailed)
 			}
 			return errors.Join(rollback...)
 		}

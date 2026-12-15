@@ -180,6 +180,9 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 	if action == "install" {
 		binary, e = os.ReadFile(source)
 		if e != nil {
+			if errors.Is(e, os.ErrNotExist) {
+				return "", fmt.Errorf("安装包缺少服务程序，请重新完整解压 ZIP 后再试: %w", e)
+			}
 			return "", e
 		}
 		if len(binary) == 0 {
@@ -210,7 +213,7 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 			}
 		case "rollback":
 			if len(entries) < 2 {
-				return "", fmt.Errorf("%s 没有上一版本，首次安装请使用 uninstall", client)
+				return "", fmt.Errorf("%s 没有上一版本。如需移除首次安装，请选择卸载（uninstall）", client)
 			}
 			unused[prev] = true
 			entries = entries[:len(entries)-1]

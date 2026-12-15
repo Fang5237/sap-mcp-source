@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"github.com/pelletier/go-toml/v2"
 	"os"
 	"path/filepath"
@@ -29,6 +30,56 @@ func sandbox(t *testing.T) Environment {
 		}
 	}
 	return env
+}
+
+func TestMaintenanceFailures(t *testing.T) {
+	for _, tc := range []struct {
+		cause       error
+		want        string
+		failRestore bool
+	}{
+		{windows.ERROR_DISK_FULL, "磁盘空间不足", false},
+		{windows.ERROR_HANDLE_DISK_FULL, "磁盘空间不足", false},
+		{windows.ERROR_ACCESS_DENIED, "目录权限", false},
+		{windows.ERROR_WRITE_PROTECT, "目录权限", false},
+		{windows.ERROR_SHARING_VIOLATION, "文件正在使用", false},
+		{windows.ERROR_DISK_FULL, "停止操作", true},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			env := sandbox(t)
+			path := env.Files["codex"]
+			old, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exe := filepath.Join(env.Root, "program.exe")
+			state := filepath.Join(env.Root, "state.json")
+			changes := []change{{"program", exe, nil, []byte("service")}, {"codex", path, old, []byte("updated")}, {"state", state, nil, []byte("{}")}}
+			err = transactWith(env.Root, changes, func(c change) error {
+				if c.client == "state" {
+					return &os.PathError{Op: "write", Path: state, Err: tc.cause}
+				}
+				if tc.failRestore && c.client == "codex" && bytes.Equal(c.after, old) {
+					return windows.ERROR_ACCESS_DENIED
+				}
+				return c.commit()
+			})
+			if !errors.Is(err, tc.cause) || !strings.Contains(MaintenanceMessage(err), tc.want) || errors.Is(err, restoreFailed) != tc.failRestore {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || exists(state) || exists(exe) != tc.failRestore {
+				t.Fatal("unexpected file state", err)
+			}
+			if tc.failRestore {
+				if string(got) != "updated" {
+					t.Fatal("unexpected config")
+				}
+			} else if !bytes.Equal(old, got) {
+				t.Fatal("original config lost")
+			}
+		})
+	}
 }
 
 func TestProgramPathLimit(t *testing.T) {

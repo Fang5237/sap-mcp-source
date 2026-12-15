@@ -51,6 +51,7 @@ func main() {
 	var maintenance *walk.GroupBox
 	var permissions, footer *walk.Composite
 	var cancel context.CancelFunc
+	var applying bool
 	busy := func(on bool) {
 		maintenance.SetEnabled(!on)
 		permissions.SetEnabled(!on)
@@ -128,25 +129,40 @@ func main() {
 				refresh("请先确认 SAP GUI 位数，32 位选 386，64 位选 amd64。")
 				return
 			}
-			if !confirm("当前权限为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？请先退出相关客户端。回退到旧版后新版保护将不再生效。") {
+			detail := "请先退出相关客户端。"
+			switch key {
+			case "install":
+				detail += "\r\nSAP GUI 位数为 " + arches[a] + "。"
+			case "rollback":
+				detail += "\r\n回退到旧版后新版保护将不再生效。"
+			case "uninstall":
+				detail += "\r\n将移除所选客户端的托管配置，保留本地导出文件。"
+			}
+			if !confirm("当前权限为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
 				return
 			}
 			source := filepath.Join(base, "bin", "windows-"+arches[max(a, 0)], "sap-gui-stable.exe")
+			applying = true
 			w.SetEnabled(false)
 			status.SetText("正在" + label + "，请稍候…")
 			go func() {
 				_, err := env.Apply(key, names, source)
-				if err == nil && key == "install" {
+				if err == nil && key != "uninstall" {
 					err = env.Status(names)
 				}
 				w.Synchronize(func() {
+					applying = false
 					w.SetEnabled(true)
 					if err != nil {
-						refresh(label + "或配置核对失败，请检查文件、配置冲突和版本记录。\r\n" + err.Error())
+						refresh(label + "未通过检查。\r\n" + setup.MaintenanceMessage(err))
 						return
 					}
 					if key == "install" {
-						runProbe(false, "配置已更新，请重启所选客户端。WorkBuddy 首次使用时请核对信任提示。\r\n")
+						note := "配置已更新，请重启所选客户端。"
+						if slices.Contains(names, "workbuddy") {
+							note += "WorkBuddy 首次使用时请核对信任提示。"
+						}
+						runProbe(false, note+"\r\n")
 						return
 					}
 					refresh(label + "完成。请重新打开所选客户端并检查工具清单。")
@@ -231,6 +247,10 @@ func main() {
 	followFocus(viewport, viewport)
 	w.Show()
 	w.Closing().Attach(func(prevent *bool, _ walk.CloseReason) {
+		if applying {
+			*prevent = true
+			return
+		}
 		if cancel != nil {
 			cancel()
 			*prevent = true
