@@ -204,8 +204,22 @@ func run(exe string, live bool) error {
 	return nil
 }
 func main() {
+	metadata := flag.Bool("metadata", false, "check two services against a single existing test session without screen reads")
+	system := flag.String("system", "", "expected test system for -metadata")
+	client := flag.String("client", "", "expected SAP client for -metadata")
 	live := flag.Bool("live", false, "read current session without interacting with SAP controls")
 	flag.Parse()
+	if *metadata && !*live {
+		if err := runMetadata(flag.Args(), *system, *client); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *metadata || *system != "" || *client != "" {
+		flag.Usage()
+		os.Exit(2)
+	}
 	if flag.NArg() != 1 {
 		fmt.Println("probe [-live] <path-to-exe>")
 		os.Exit(2)

@@ -246,6 +246,9 @@ func (c *controller) guarded(req Request) Result {
 			return c.extension(n, a)
 		}
 	}
+	if r := c.reportAction(n, a); r != nil {
+		return r
+	}
 	switch n {
 	case "sap_press_button":
 		if err := c.check(); err != nil {
@@ -277,6 +280,15 @@ func (c *controller) guarded(req Request) Result {
 		done := Result{}
 		for _, f := range a.fields {
 			b := args{strings: map[string]string{"field_id": f.id, "value": f.value}}
+			if r := c.reportAction("sap_set_field", b); r != nil {
+				if r["ok"] != true {
+					r["partial"] = len(done) > 0 || r["partial"] == true
+					r["set"], r["failed_field"] = done, f.id
+					return r
+				}
+				done[f.id] = Result{"set": true}
+				continue
+			}
 			err := c.authorize(n, actionText("sap_set_field", b))
 			if err == nil {
 				if _, e := c.run("sap_set_field", b); e != nil {

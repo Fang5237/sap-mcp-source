@@ -115,7 +115,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     status = next(
         h
         for h in controls
-        if gui.GetClassName(h).lower() == "edit" and "本机配置概览" in edit_text(h)
+        if gui.GetClassName(h).lower() == "edit" and "选择客户端后，点「本机自检」检查配置和连接。" in edit_text(h)
     )
 
     def expect(text):
@@ -176,7 +176,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         assert exe.is_relative_to(home) and exe.is_file()
         return exe
 
-    expect("自检核对所选客户端配置和本机 MCP 通信")
+    expect("选择客户端后，点「本机自检」检查配置和连接")
     select([], 0)
     click("本机自检")
     expect("请先选择客户端")
@@ -215,6 +215,29 @@ def check_first_install(main, controls, click, edit_text, home, release):
     expect("29 项工具")
     first = installed_program()
     assert first.read_bytes() == program
+    saved = state.read_bytes()
+    saved_config = config.read_bytes()
+    try:
+        for broken in (None, b"", b"{"):
+            if broken is None:
+                state.unlink()
+            else:
+                state.write_bytes(broken)
+            click("本机自检")
+            expect("保留配置并联系 IT")
+            for action in ("安装 / 修复", "回退上一版", "卸载"):
+                click(action)
+                expect("维护已停止")
+                assert "安装 / 修复" not in edit_text(status)
+                assert config.read_bytes() == saved_config
+                assert (state.read_bytes() if state.exists() else None) == broken
+                assert first.read_bytes() == program
+                click("本机自检")
+                wait_for(lambda: "维护已停止" not in edit_text(status))
+                expect("未检查" if broken is None else "安装记录异常")
+    finally:
+        state.write_bytes(saved)
+    print("PASS missing, empty and corrupt state prevent maintenance")
     answer("回退上一版", "新版保护")
     expect("没有上一版本")
     select(["Codex"], 2)
@@ -272,9 +295,60 @@ def check_first_install(main, controls, click, edit_text, home, release):
     finally:
         peers[0].write_bytes(original)
     print("PASS mixed client configuration, shared handshake and local trust path")
+    untouched = [p.read_bytes() for p in (config, peers[1], state)]
+    removed = json.loads(original)
+    del removed["mcpServers"]["sap-gui-stable"]
+    peers[0].write_text(json.dumps(removed), encoding="utf8")
+    select(["WorkBuddy"], 2)
+    click("本机自检")
+    expect("仅勾选 WorkBuddy")
+    missing_bytes = peers[0].read_bytes()
+    answer("安装 / 修复", "workbuddy", yes=False)
+    assert peers[0].read_bytes() == missing_bytes
+    assert [p.read_bytes() for p in (config, peers[1], state)] == untouched
+    answer("安装 / 修复", "workbuddy")
+    expect("WorkBuddy 配置和程序完整。MCP 本机握手通过")
+    assert json.loads(peers[0].read_bytes()) == json.loads(original)
+    assert [p.read_bytes() for p in (config, peers[1], state)] == untouched
+    select(clients, 2)
+    print("PASS WorkBuddy removed in client, cancel and restore only selected client")
 
 
-def check_navigation(main, controls):
+def check_mode_label(controls, assisted):
+    from ctypes import wintypes
+
+    expected = (
+        "辅助查询 · 已授权查询免确认，业务操作逐次确认"
+        if assisted else "只读 · 已禁用业务操作"
+    )
+    # Walk wraps each native STATIC in a container with the same caption.
+    label, = [h for h in controls if gui.GetClassName(h).lower() == "static"
+              and gui.GetWindowText(h) == expected]
+    assert gui.IsWindowVisible(label)
+    # GDI font handles belong to the other process. Recreate the form's 9pt font.
+    dpi = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(label))
+    font = win32ui.CreateFont({"name": "Microsoft YaHei UI", "height": -round(9 * dpi / 72),
+                               "weight": win32con.FW_NORMAL, "charset": win32con.DEFAULT_CHARSET})
+    dc = gui.GetDC(0)
+    try:
+        old = gui.SelectObject(dc, font.GetSafeHandle())
+        assert old
+        try:
+            size = wintypes.RECT()
+            assert ctypes.windll.user32.DrawTextW(
+                wintypes.HDC(dc), expected, -1, ctypes.byref(size),
+                win32con.DT_CALCRECT | win32con.DT_SINGLELINE | win32con.DT_NOPREFIX,
+            )
+            width, height = size.right, size.bottom
+        finally:
+            gui.SelectObject(dc, old)
+    finally:
+        gui.ReleaseDC(0, dc)
+    _, _, available, line = gui.GetClientRect(label)
+    assert width <= available and height <= line, (expected, width, height, available, line)
+
+
+def check_navigation(main, controls, *, assisted=False):
     # Post only to the isolated management window. Never inject system-wide input.
     from ctypes import wintypes
 
@@ -350,7 +424,7 @@ def check_navigation(main, controls):
         and gui.IsWindowEnabled(h)
         and gui.GetWindowLong(h, win32con.GWL_STYLE) & win32con.WS_TABSTOP
     }
-    assert len(expected) == 16, len(expected)
+    assert len(expected) == 17, len(expected)
     assert {
         "Codex",
         "WorkBuddy",
@@ -359,6 +433,7 @@ def check_navigation(main, controls):
         "回退上一版",
         "卸载",
         "切换权限",
+        "免确认查询",
         "选择导出位置",
         "本机自检",
         "检查 SAP",
@@ -368,7 +443,10 @@ def check_navigation(main, controls):
         "离线手册",
     } <= {gui.GetWindowText(h) for h in expected}
     dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(main))
-    sizes = [(683, 330), (490, 300)] + [(490, 270), (785, 690)] * options.cancel_cycles
+    if assisted:
+        sizes = [(490, 270), (683, 336), (785, 690)]
+    else:
+        sizes = [(683, 330), (490, 300)] + [(490, 270), (785, 690)] * options.cancel_cycles
     for step, (width, height) in enumerate(sizes, 1):
         gui.SetWindowPos(
             main,
@@ -386,6 +464,7 @@ def check_navigation(main, controls):
             and abs(actual[3] - actual[1] - height * dpi // 96) <= 1
         ), actual
         assert not gui.GetWindowLong(viewport, win32con.GWL_STYLE) & win32con.WS_HSCROLL
+        check_mode_label(controls, assisted)
         seen = set()
         for _ in range(len(expected) + 3):
             current = focused_control()
@@ -404,10 +483,14 @@ def check_navigation(main, controls):
                 (x, y, w, h),
             )
             if gui.GetWindowText(now) == "离线手册":
-                snapshot(main, f"center-tab-{width}.png")
+                mode = "assisted" if assisted else "readonly"
+                snapshot(main, f"center-tab-{mode}-{width}.png")
             if expected <= seen:
                 break
         assert expected <= seen, [gui.GetClassName(h) for h in expected - seen]
+        if assisted:
+            print("PASS assisted mode label and Tab", width, height, "DPI", dpi)
+            continue
         print(
             "PASS Tab",
             len(expected),
@@ -537,6 +620,9 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         controls = []
         gui.EnumChildWindows(main, owned, controls)
 
+        labels = {gui.GetWindowText(h) for h in controls}
+        assert {"客户端与安装", "连接与诊断", "本地管理中心"} <= labels
+
         def click(text):
             button = next(h for h in controls if gui.GetWindowText(h) == text)
             gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
@@ -549,6 +635,52 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             )
             return buf.value
 
+        def check_report_rules():
+            path = pathlib.Path(d) / "SAPGUIStable/query-reports.json"
+            click("免确认查询")
+            dialog = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "免确认查询"), None))
+            items = []
+            gui.EnumChildWindows(dialog, owned, items)
+            edits = sorted((h for h in items if gui.GetClassName(h).lower() == "edit"), key=lambda h: gui.GetWindowRect(h)[0])
+            assert len(edits) == 3
+            assert any(gui.GetWindowText(h) == "添加当前报表" for h in items)
+            def press(name, confirm=False):
+                button = wait_for(lambda: next((h for h in items if gui.GetWindowText(h) == name and gui.IsWindowEnabled(h)), None))
+                gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
+                if confirm:
+                    modal = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "确认查询范围" and gui.GetClassName(h) == "#32770"), None))
+                    gui.PostMessage(gui.GetDlgItem(modal, win32con.IDYES), win32con.BM_CLICK, 0, 0)
+            for edit, value in zip(edits, ("zzz", "001", "z_test")):
+                gui.SendMessage(edit, win32con.WM_SETTEXT, 0, value)
+            press("手动添加", True)
+            wait_for(path.exists)
+            rule, = json.loads(path.read_bytes())
+            assert (rule["System"], rule["Client"], rule["Code"], rule["Disabled"]) == ("ZZZ", "001", "Z_TEST", False)
+            wait_for(lambda: any(gui.GetWindowText(h) == "停用" and gui.IsWindowEnabled(h) for h in items))
+            time.sleep(0.35)
+            box = next(h for h in items if gui.GetClassName(h).lower() == "listbox")
+            assert gui.SendMessage(box, win32con.LB_GETCOUNT, 0, 0) == 1
+            snapshot(dialog, "center-rules.png")
+            snapshot(box, "rule-box.png")
+            with Image.open(root / "build/rule-box.png") as img:
+                width = img.width
+                height = gui.SendMessage(box, win32con.LB_GETITEMHEIGHT, 0, 0)
+                for a, b in [(4, width // 6), (width // 6 + 8, width // 2), (width * 2 // 3, width - 8)]:
+                    bounds = (a, 4, b, min(height - 2, img.height - 4))
+                    low, high = img.crop(bounds).convert("L").getextrema()
+                    assert high - low > 45, ("blank report column", bounds)
+            press("停用")
+            wait_for(lambda: json.loads(path.read_bytes())[0]["Disabled"])
+            press("启用", True)
+            wait_for(lambda: not json.loads(path.read_bytes())[0]["Disabled"])
+            press("删除", True)
+            wait_for(lambda: json.loads(path.read_bytes()) == [])
+            press("关闭")
+            wait_for(lambda: not gui.IsWindow(dialog))
+            print("PASS report rules add, disable, enable, delete")
+
+        check_report_rules()
+        check_navigation(main, controls, assisted=True)
         if not options.dev:
             check_first_install(
                 main, controls, click, edit_text, pathlib.Path(d), release

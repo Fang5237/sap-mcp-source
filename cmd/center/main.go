@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
 	"os"
@@ -14,6 +15,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--inspect-report" {
+		r, e := sap.InspectCurrentReport()
+		if e != nil || json.NewEncoder(os.Stdout).Encode(r) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	smoke := len(os.Args) == 2 && os.Args[1] == "--check-ui"
 	var w *walk.MainWindow
 	var viewport *walk.ScrollView
@@ -33,7 +41,7 @@ func main() {
 	labels := []string{"请选择 SAP 位数", setup.ArchLabel(arches[1]), setup.ArchLabel(arches[2])}
 	idx := max(0, slices.Index(arches, setup.DetectArch()))
 	refresh := func(note string) {
-		label := "辅助查询 · 每次操作需确认"
+		label := "辅助查询 · 已授权查询免确认，业务操作逐次确认"
 		if sap.ReadOnly() {
 			label = "只读 · 已禁用业务操作"
 		}
@@ -49,14 +57,15 @@ func main() {
 		}
 	}
 	var stop *walk.PushButton
-	var maintenance *walk.GroupBox
-	var permissions, footer *walk.Composite
+	var maintenance *walk.Composite
+	var permissions, footer, diagnostics *walk.Composite
 	var cancel context.CancelFunc
 	var applying bool
 	busy := func(on bool) {
 		maintenance.SetEnabled(!on)
 		permissions.SetEnabled(!on)
 		footer.SetEnabled(!on)
+		diagnostics.SetEnabled(!on)
 		stop.SetVisible(on)
 		if on {
 			stop.SetFocus()
@@ -115,6 +124,10 @@ func main() {
 				refresh("请先选择客户端。")
 				return
 			}
+			if err := env.CheckAction(key, names); err != nil {
+				refresh("维护已停止。" + err.Error())
+				return
+			}
 			a := arch.CurrentIndex()
 			if a < 1 && key == "install" {
 				refresh("请先确认 SAP GUI 位数。64 位 Windows 也能运行 32 位 SAP GUI。不确定时请联系 IT。")
@@ -167,35 +180,51 @@ func main() {
 	check := func(i int, title string) CheckBox {
 		return CheckBox{AssignTo: &boxes[i], Text: title, Checked: slices.Contains(detected, setup.Clients[i])}
 	}
+	paper := SolidColorBrush{Color: walk.RGB(255, 255, 255)}
+	mist := SolidColorBrush{Color: walk.RGB(242, 245, 249)}
+	ink := walk.RGB(21, 43, 72)
+	teal := walk.RGB(26, 84, 160)
+	section := func(title string) Label {
+		return Label{Text: title, Font: Font{Family: "Microsoft YaHei UI", PointSize: 10, Bold: true}, TextColor: ink}
+	}
+	inset := Margins{Left: 18, Right: 18, Top: 12, Bottom: 12}
 	err := (MainWindow{Visible: false, AssignTo: &w, Title: "SAP 智能助手   ·   管理中心   " + sap.Version, MinSize: Size{Width: 490, Height: 270}, Size: Size{Width: 785, Height: 690}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 9}, Layout: VBox{MarginsZero: true, SpacingZero: true}, Children: []Widget{
 		ScrollView{AssignTo: &viewport, Layout: VBox{MarginsZero: true, SpacingZero: true}, Children: []Widget{
-			Composite{Layout: VBox{Margins: Margins{Left: 22, Top: 12, Right: 22, Bottom: 12}, Spacing: 8}, Children: []Widget{
-				Label{Text: "SAP 智能助手", Font: Font{Family: "Microsoft YaHei UI", PointSize: 16, Bold: true}, TextColor: walk.RGB(16, 78, 106)},
-				Label{Text: "选择使用的客户端，确认 SAP GUI 位数后安装。安装完成后请重启客户端。"},
-				GroupBox{AssignTo: &maintenance, Title: "安装与维护", Layout: VBox{}, Children: []Widget{
+			Composite{Background: mist, Layout: VBox{Margins: Margins{Left: 16, Top: 14, Right: 16, Bottom: 14}, Spacing: 10}, Children: []Widget{
+				Composite{Background: paper, Layout: HBox{Margins: Margins{Left: 18, Right: 18, Top: 11, Bottom: 11}}, Children: []Widget{
+					Label{Text: "SAP 智能助手", Font: Font{Family: "Microsoft YaHei UI", PointSize: 15, Bold: true}, TextColor: ink},
+					HSpacer{}, Label{Text: "本地管理中心", TextColor: walk.RGB(87, 106, 130)},
+				}},
+				Composite{AssignTo: &maintenance, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
+					section("客户端与安装"),
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: labels, CurrentIndex: idx}}},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{Text: "卸载", OnClicked: action("uninstall", "卸载")}}}}},
-				Composite{AssignTo: &permissions, Layout: HBox{MarginsZero: true}, Children: []Widget{Label{AssignTo: &mode, StretchFactor: 2}, PushButton{Text: "切换权限", OnClicked: func() {
-					if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {
-						return
-					}
-					if setup.SetReadOnly(!sap.ReadOnly()) != nil {
-						refresh("无法修改模式。")
-						return
-					}
-					refresh("已更新权限。")
-				}}, PushButton{Text: "选择导出位置", OnClicked: func() {
-					d := walk.FileDialog{Title: "选择本机非共享目录"}
-					if ok, _ := d.ShowBrowseFolder(w); ok {
-						if setup.SetExportDir(d.FilePath) != nil {
-							refresh("请选择可写的本地目录。")
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{MinSize: Size{Height: 32, Width: 80}, Text: "卸载", OnClicked: action("uninstall", "卸载")}, HSpacer{}}}}},
+				Composite{AssignTo: &permissions, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{section("查询与导出"), HSpacer{}, Label{AssignTo: &mode, TextColor: teal}}},
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "切换权限", OnClicked: func() {
+						if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {
 							return
 						}
-						refresh("导出位置已更新。")
-					}
-				}}}},
-				TextEdit{MinSize: Size{Height: 104}, AssignTo: &status, ReadOnly: true, VScroll: true, StretchFactor: 2},
-				PushButton{AssignTo: &stop, OnBoundsChanged: func() {
+						if setup.SetReadOnly(!sap.ReadOnly()) != nil {
+							refresh("无法修改模式。")
+							return
+						}
+						refresh("已更新权限。")
+					}}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "免确认查询", OnClicked: func() { reportDialog(w) }}, PushButton{MinSize: Size{Height: 32, Width: 122}, Text: "选择导出位置", OnClicked: func() {
+						d := walk.FileDialog{Title: "选择本机非共享目录"}
+						if ok, _ := d.ShowBrowseFolder(w); ok {
+							if setup.SetExportDir(d.FilePath) != nil {
+								refresh("请选择可写的本地目录。")
+								return
+							}
+							refresh("导出位置已更新。")
+						}
+					}}, HSpacer{}}},
+				}},
+				Composite{Background: paper, StretchFactor: 2, Layout: VBox{Margins: inset, Spacing: 6}, Children: []Widget{
+					Composite{AssignTo: &diagnostics, Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{section("连接与诊断"), HSpacer{}, PushButton{MinSize: Size{Height: 30, Width: 96}, Text: "本机自检", OnClicked: probe(false)}, PushButton{MinSize: Size{Height: 30, Width: 96}, Text: "检查 SAP", OnClicked: probe(true)}}},
+					TextEdit{Background: SolidColorBrush{Color: walk.RGB(248, 250, 253)}, TextColor: ink, MinSize: Size{Height: 104}, AssignTo: &status, ReadOnly: true, VScroll: true, StretchFactor: 2}}},
+				Composite{Layout: HBox{Margins: Margins{Left: 4, Right: 4}}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, AssignTo: &stop, OnBoundsChanged: func() {
 					if stop != nil && stop.Focused() {
 						reveal(viewport, stop)
 					}
@@ -203,13 +232,13 @@ func main() {
 					if cancel != nil {
 						cancel()
 					}
-				}},
-				Composite{AssignTo: &footer, Layout: Grid{Columns: 3, MarginsZero: true}, Children: []Widget{PushButton{Text: "本机自检", OnClicked: probe(false)}, PushButton{Text: "检查 SAP", OnClicked: probe(true)}, PushButton{Text: "导出目录", OnClicked: func() {
+				}}}},
+				Composite{AssignTo: &footer, Background: paper, Layout: Grid{Columns: 4, Margins: Margins{Left: 14, Right: 14, Top: 6, Bottom: 6}, Spacing: 8}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "导出目录", OnClicked: func() {
 					p := sap.ExportDir()
 					if os.MkdirAll(p, 0700) == nil {
 						open(p)
 					}
-				}}, PushButton{Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{Text: "诊断包", OnClicked: func() {
+				}}, PushButton{MinSize: Size{Height: 32}, Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{MinSize: Size{Height: 32}, Text: "诊断包", OnClicked: func() {
 					report := env.SupportPreview()
 					if !confirm("以下是诊断包的全部内容。仅保存到本机，不会上传。\r\n\r\n" + report.Text() + "\r\n\r\n保存诊断包？") {
 						return
@@ -220,7 +249,7 @@ func main() {
 						return
 					}
 					refresh("已保存诊断包，请按公司规定分享。\r\n" + p)
-				}}, PushButton{Text: "离线手册", OnClicked: func() { open(filepath.Join(base, "使用手册.html")) }}}},
+				}}, PushButton{MinSize: Size{Height: 32}, Text: "离线手册", OnClicked: func() { open(filepath.Join(base, "使用手册.html")) }}}},
 			}}}}}}).Create()
 	if err != nil {
 		if smoke {
@@ -229,7 +258,7 @@ func main() {
 		walk.MsgBox(nil, "管理中心", "界面初始化失败，请检查完整解压包。", walk.MsgBoxIconError)
 		return
 	}
-	refresh("本机配置概览   ·   自检核对所选客户端配置和本机 MCP 通信。")
+	refresh("选择客户端后，点「本机自检」检查配置和连接。")
 	if smoke {
 		if w.Handle() == 0 || status.Text() == "" || mode.Text() == "" || arch.CurrentIndex() < 0 || boxes[2] == nil {
 			os.Exit(3)
@@ -237,6 +266,7 @@ func main() {
 		w.Dispose()
 		return
 	}
+	styleButtons(w)
 	placeCenter(w)
 	followFocus(w, viewport, status)
 	w.Show()

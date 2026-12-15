@@ -166,12 +166,12 @@ func (env Environment) load() (history, []byte, error) {
 		return nil, nil, e
 	}
 	h := history{}
-	if len(raw) != 0 {
+	if raw != nil {
 		if _, err := object(raw); err != nil || json.Unmarshal(raw, &h) != nil || h == nil {
 			return nil, nil, invalid
 		}
 		for name, entries := range h {
-			if !slices.Contains(Clients, name) {
+			if !slices.Contains(Clients, name) || len(entries) == 0 {
 				return nil, nil, invalid
 			}
 			for _, p := range entries {
@@ -185,6 +185,9 @@ func (env Environment) load() (history, []byte, error) {
 }
 
 func (env Environment) Apply(action string, clients []string, source string) (string, error) {
+	return env.apply(action, clients, source, transact)
+}
+func (env Environment) apply(action string, clients []string, source string, publishAll func(string, []change) error) (string, error) {
 	name, _ := windows.UTF16PtrFromString("Local\\SAPGUIStable.Setup")
 	h, e := windows.CreateMutex(nil, false, name)
 	if h != 0 {
@@ -193,10 +196,14 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 	if e != nil {
 		return "", errors.New("安装程序正在运行，请稍后重试")
 	}
-	states, raw, e := env.load()
+	snap, e := env.inspect()
 	if e != nil {
 		return "", e
 	}
+	if err := snap.checkAction(action, clients); err != nil {
+		return "", err
+	}
+	states, raw := snap.states, snap.raw
 	var target string
 	var binary []byte
 	if action == "install" {
@@ -253,10 +260,7 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 		default:
 			return "", errors.New("未知安装操作")
 		}
-		before, e := read(file)
-		if e != nil {
-			return "", e
-		}
+		before := snap.files[client]
 		after, e := edit(client, before, prev, current(entries))
 		if e != nil {
 			return "", fmt.Errorf("%s: %w", client, e)
@@ -286,7 +290,7 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 	if !bytes.Equal(encoded, raw) {
 		changes = append(changes, change{"state", filepath.Join(env.Root, "state.json"), raw, encoded})
 	}
-	if e := transact(env.Root, changes); e != nil {
+	if e := publishAll(env.Root, changes); e != nil {
 		return "", e
 	}
 	for _, entries := range states {
@@ -305,38 +309,130 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 	}
 	return target, nil
 }
-func (env Environment) configured(client, target string) (bool, error) {
-	b, err := read(env.Files[client])
-	if err != nil {
-		return false, err
-	}
-	next, err := edit(client, b, target, target)
-	return err == nil && bytes.Equal(b, next) && intact(target), nil
+
+const stopAdvice = "请停止操作，保留配置并联系 IT。"
+
+var recordError = errors.New("安装记录异常。" + stopAdvice)
+var missingProgram = errors.New("配置或程序异常，程序缺失。请退出客户端后点「安装 / 修复」。")
+
+// Clients share state and may share a binary. An unselected client could
+// still point at a version scheduled for deletion after a partial upgrade.
+type snapshot struct {
+	states history
+	raw    []byte
+	files  map[string][]byte
+	issues map[string]error
 }
-func (env Environment) Status(names []string) error {
-	h, _, e := env.load()
-	if e != nil {
-		return e
+
+func (env Environment) inspect() (snapshot, error) {
+	h, raw, err := env.load()
+	if err != nil {
+		return snapshot{}, recordError
 	}
-	var failed []string
-	for _, client := range names {
-		target := current(h[client])
-		if target == "" {
-			fmt.Println(client, "未安装")
-			continue
+	s := snapshot{h, raw, make(map[string][]byte), make(map[string]error)}
+	for _, name := range Clients {
+		b, err := read(env.Files[name])
+		s.files[name] = b
+		target := current(h[name])
+		// Reapplying the recorded entry in memory must leave the bytes unchanged.
+		// Without history, edit rejects orphaned or unmanaged same-name entries.
+		next, editErr := edit(name, b, target, target)
+		if err != nil || editErr != nil || !bytes.Equal(b, next) {
+			s.issues[name] = fmt.Errorf("%s: 配置或程序异常，无法核对配置与安装记录。%s", name, stopAdvice)
+		} else if target != "" && !intact(target) {
+			if _, e := os.Stat(target); os.IsNotExist(e) {
+				s.issues[name] = missingProgram
+			} else {
+				s.issues[name] = fmt.Errorf("%s: 配置或程序异常，无法验证程序。%s", name, stopAdvice)
+			}
 		}
-		ok, e := env.configured(client, target)
-		if e != nil {
+	}
+	return s, nil
+}
+
+// Only a single-client reinstall can restore a removed WorkBuddy entry.
+// A missing file, a modified entry or another inconsistent client may
+// indicate interrupted publication and must still stop maintenance.
+func (s snapshot) removedWorkBuddy() bool {
+	const name = "workbuddy"
+	if len(s.issues) != 1 || s.issues[name] == nil || s.issues[name] == missingProgram {
+		return false
+	}
+	root, err := object(bytes.TrimPrefix(s.files[name], []byte{0xef, 0xbb, 0xbf}))
+	if err != nil {
+		return false
+	}
+	servers, err := object(root["mcpServers"])
+	if err != nil {
+		return false
+	}
+	for k := range servers {
+		if strings.EqualFold(k, sap.Name) {
+			return false
+		}
+	}
+	path := current(s.states[name])
+	return path != "" && intact(path)
+}
+
+const restoreWorkBuddy = "WorkBuddy 中缺少 SAP 智能助手。请退出 WorkBuddy，仅勾选 WorkBuddy，再点「安装 / 修复」。"
+
+func (s snapshot) checkAction(action string, names []string) error {
+	if s.removedWorkBuddy() {
+		if action == "install" && len(names) == 1 && names[0] == "workbuddy" {
+			return nil
+		}
+		return errors.New(restoreWorkBuddy)
+	}
+	return s.conflict()
+}
+
+func (env Environment) CheckAction(action string, names []string) error {
+	s, err := env.inspect()
+	if err != nil {
+		return err
+	}
+	return s.checkAction(action, names)
+}
+
+func (s snapshot) conflict() error {
+	for _, name := range Clients {
+		if e := s.issues[name]; e != nil && e != missingProgram {
 			return e
 		}
-		if !ok {
-			failed = append(failed, client)
-		} else {
-			fmt.Println(client, "配置正常", target)
-		}
 	}
-	if len(failed) > 0 {
-		return fmt.Errorf("配置或文件异常 %s", strings.Join(failed, ","))
+	return nil
+}
+func (env Environment) CheckMaintenance() error {
+	s, err := env.inspect()
+	if err != nil {
+		return err
+	}
+	return s.conflict()
+}
+func (env Environment) Status(names []string) error {
+	s, err := env.inspect()
+	if err != nil {
+		return err
+	}
+	if s.removedWorkBuddy() && (len(names) == 0 || slices.Contains(names, "workbuddy")) {
+		return errors.New(restoreWorkBuddy)
+	}
+	if len(names) == 0 {
+		return s.conflict()
+	}
+	for _, client := range names {
+		if e := s.issues[client]; e != nil {
+			if blocked := s.conflict(); blocked != nil {
+				return blocked
+			}
+			return fmt.Errorf("%s: %w", client, e)
+		}
+		if target := current(s.states[client]); target != "" {
+			fmt.Println(client, "配置正常", target)
+		} else {
+			fmt.Println(client, "未安装")
+		}
 	}
 	return nil
 }

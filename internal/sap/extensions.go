@@ -18,13 +18,17 @@ func extensions() []Spec {
 		tool("get_table_summary", "查看表格行数和技术列名", true, false, Result{"table_id": str("表格路径")}, "table_id"),
 		tool("export_excel", "确认后在本机导出表格，轮询进度，不向 AI 返回单元格", false, false, Result{"table_id": str("表格路径"), "columns": Result{"type": "array", "items": str("列名")}, "start_row": property("integer", "首行，从0开始"), "max_rows": property("integer", "最多行数，默认全部")}, "table_id"),
 		tool("get_export_status", "查看本次导出进度，仅 completed 且含 file_name 表示成功，failed 时查看 failure_code", true, false, job, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
-		tool("list_query_templates", "列出内置查询模板", true, false, nil), tool("run_query_template", "本机整组确认后执行已验证的查询步骤", false, false, Result{"template_id": str("模板编号")}, "template_id"),
+		tool("list_query_templates", "列出内置查询模板", true, false, nil),
+		tool("run_query_template", "辅助查询模式下免确认检查结构。SU3 请用 su3_structure，从主菜单进入并返回。流程中断请人工核对，勿自动重试。", false, false, Result{
+			"template_id": Result{"type": "string", "enum": []string{"selection_overview", "table_inventory", "su3_structure"},
+				"description": "当前筛选字段与表格结构用 selection_overview，行数和技术列名用 table_inventory，从主菜单检查个人设置页面结构并返回用 su3_structure"},
+		}, "template_id"),
 	}
 }
 func (c *controller) extension(n string, a args) Result {
 	switch n {
 	case "sap_list_query_templates":
-		return Success(Result{"templates": []Result{{"id": "selection_overview", "name": "当前查询条件与表格结构"}, {"id": "table_inventory", "name": "汇总当前窗口各表行数和技术列名"}}})
+		return Success(Result{"templates": []Result{{"id": "selection_overview", "name": "当前查询条件与表格结构"}, {"id": "table_inventory", "name": "汇总当前窗口各表行数和技术列名"}, {"id": "su3_structure", "name": "从 SAP 主菜单进入 SU3，检查字段结构并返回，不读值"}}})
 	case "sap_get_export_status", "sap_cancel_export":
 		return c.jobStatus(a.s("job_id"), n == "sap_cancel_export")
 	}
@@ -52,16 +56,13 @@ func (c *controller) extension(n string, a args) Result {
 		r["popup"] = !strings.HasSuffix(fmt.Sprint(r["active_window"]), "wnd[0]")
 		return Success(r)
 	case "sap_run_query_template":
-		prompt := "检查当前窗口的筛选字段及表格结构，不填写或执行事务。"
-		if a.s("template_id") == "table_inventory" {
-			prompt = "检查当前窗口最多 20 个表格的行数和技术列名，不读取单元格值。"
-		} else if a.s("template_id") != "selection_overview" {
+		switch a.s("template_id") {
+		case "su3_structure":
+			return c.su3Structure()
+		case "selection_overview", "table_inventory":
+		default:
 			return Failure("UNKNOWN_TEMPLATE", "模板未验证")
 		}
-		if d := c.authorize(n, prompt); d != nil {
-			return d
-		}
-		s = c.binding.sess
 	}
 	root, e := obj(s, get, "ActiveWindow")
 	if e != nil {

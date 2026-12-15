@@ -13,9 +13,12 @@ def forward():
     for line in child.stdout:
         result = json.loads(line).get("result", {})
         if isinstance(result, dict) and "tools" in result:
-            pathlib.Path(sys.argv[1]).write_text(
+            destination = pathlib.Path(sys.argv[1])
+            pending = destination.with_suffix(".tmp")
+            pending.write_text(
                 json.dumps([t["name"] for t in result["tools"]]), encoding="utf8"
             )
+            pending.replace(destination)
         sys.stdout.buffer.write(line)
         sys.stdout.buffer.flush()
 

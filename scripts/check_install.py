@@ -9,7 +9,18 @@ import zipfile
 from release_version import VERSION, distribution_parser
 
 P = pathlib.Path
-archive = distribution_parser().parse_args().dist / f"SAP-GUI-Stable-v{VERSION}.zip"
+parser = distribution_parser()
+parser.add_argument(
+    "--baseline",
+    type=lambda p: P(p).resolve(strict=True),
+    help="Required v1.0.0 ZIP for upgrade checks, with adjacent .sha256",
+)
+options = parser.parse_args()
+archive = options.dist / f"SAP-GUI-Stable-v{VERSION}.zip"
+baseline = (
+    options.baseline
+    or P(__file__).resolve().parents[1] / "dist/SAP-GUI-Stable-v1.0.0.zip"
+)
 if not __debug__:
     raise RuntimeError("Run without -O")
 
@@ -72,15 +83,41 @@ def check(env, single=False):
                     proc.stdin.flush()
 
                 send(init)
-                assert (
-                    json.loads(proc.stdout.readline())["result"]["serverInfo"][
-                        "version"
-                    ]
-                    == VERSION
-                )
+                hello = json.loads(proc.stdout.readline())["result"]
+                assert hello["serverInfo"]["version"] == VERSION
+                assert "su3_structure" in hello["instructions"]
                 send(ready)
                 send(listing)
-                assert len(json.loads(proc.stdout.readline())["result"]["tools"]) == 29
+                tools = json.loads(proc.stdout.readline())["result"]["tools"]
+                by_name = {tool["name"]: tool for tool in tools}
+                assert len(tools) == len(by_name) == 29
+                assert (
+                    "su3_structure" in by_name["sap_execute_transaction"]["description"]
+                )
+                schema = by_name["sap_run_query_template"]["inputSchema"]
+                assert schema["required"] == ["template_id"]
+                assert schema["additionalProperties"] is False
+                assert list(schema["properties"]) == ["template_id"]
+                ids = schema["properties"]["template_id"]["enum"]
+                assert sorted(ids) == [
+                    "selection_overview",
+                    "su3_structure",
+                    "table_inventory",
+                ]
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {"name": "sap_list_query_templates", "arguments": {}},
+                    }
+                )
+                catalog = json.loads(proc.stdout.readline())["result"][
+                    "structuredContent"
+                ]
+                assert catalog["ok"] and sorted(
+                    t["id"] for t in catalog["templates"]
+                ) == sorted(ids)
                 proc.stdin.close()
                 assert proc.wait() == 0
             finally:
@@ -116,6 +153,7 @@ def check(env, single=False):
         result = subprocess.run(args, env=env, capture_output=True, timeout=30)
         assert result.returncode == int(fail), (args, result.stderr)
         assert b"private-example" not in result.stderr + result.stdout
+        return result.stderr.decode("utf8")
 
     def footprint():
         return {
@@ -200,43 +238,120 @@ def check(env, single=False):
     if single:
         return
     one = apply("install", "-arch", "386")
+    state = root / "state.json"
+    saved = state.read_bytes()
+    state.unlink()
+    unchanged = footprint()
+    for action in ("status", "install", "rollback", "uninstall"):
+        error = run_one(action, "all", "386", fail=True)
+        assert "保留配置并联系 IT" in error and "安装 / 修复" not in error
+        assert unchanged == footprint()
+    state.write_bytes(saved)
+    print("PASS orphaned configs stop packaged CLI without writes")
     assert one == apply("install", "-arch", "386")
     assert one != apply("install", "-arch", "amd64")
     assert one == apply("rollback")
     apply("uninstall")
-    baseline = P(__file__).resolve().parents[1] / "dist/SAP-GUI-Stable-v1.0.0.zip"
-    if baseline.exists():
-        old = home / "baseline"
-        assert (
-            hashlib.sha256(baseline.read_bytes()).hexdigest()
-            == P(str(baseline) + ".sha256").read_text().split()[0]
-        )
+    if options.baseline is None and not baseline.exists():
+        print("SKIP v1 upgrade and rollback: no baseline ZIP, supply --baseline")
+        return
+    assert (
+        hashlib.sha256(baseline.read_bytes()).hexdigest()
+        == P(str(baseline) + ".sha256").read_text().split()[0]
+    )
+    for old_arch in ("386", "amd64"):
+        without_workbuddy = files[1].read_bytes()
+        old = home / ("baseline-" + old_arch)
         with zipfile.ZipFile(baseline) as z:
-            for member in ("安装程序.exe", "bin/windows-386/sap-gui-stable.exe"):
+            for member in (
+                "安装程序.exe",
+                f"bin/windows-{old_arch}/sap-gui-stable.exe",
+            ):
                 z.extract(member, old)
         subprocess.run(
-            [old / "安装程序.exe", "install", "-arch", "386", "-clients", "all"],
+            [old / "安装程序.exe", "install", "-arch", old_arch, "-clients", "all"],
             env=env,
             check=True,
             stdout=subprocess.DEVNULL,
         )
         prior = snapshot()
+        assert prior[0] == before and len(set(prior[1])) == 1
+        prior_config = [path.read_bytes() for path in files]
         exe = P(prior[1][0])
         assert exe.is_relative_to(home) and "1.0.0-" in exe.parent.name
         digest = hashlib.sha256(exe.read_bytes()).digest()
-        apply("install", "-arch", "amd64")
-        subprocess.run(
-            [setup, "rollback", "-clients", "all"],
-            env=env,
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
         assert (
-            snapshot() == prior and hashlib.sha256(exe.read_bytes()).digest() == digest
+            digest
+            == hashlib.sha256(
+                (old / f"bin/windows-{old_arch}/sap-gui-stable.exe").read_bytes()
+            ).digest()
         )
-        print(
-            "PASS isolated v1 to v2 and rollback, original binary and settings restored"
-        )
+        for new_arch in ("386", "amd64"):
+            # Trial one client before a wider rollout. Both versions can be shared.
+            original_state = json.loads(state.read_bytes())
+            # Simulate removal in WorkBuddy without changing installer history.
+            files[1].write_bytes(without_workbuddy)
+            missing = footprint()
+            run_one("install", "all", new_arch, fail=True)
+            assert footprint() == missing
+            run_one("install", "workbuddy", new_arch)
+            repaired, repaired_commands = snapshot()
+            assert repaired == before
+            for peer in (0, 2):
+                assert files[peer].read_bytes() == prior_config[peer]
+            assert repaired_commands[0] == repaired_commands[2] == str(exe)
+            assert P(repaired_commands[1]).read_bytes() == (
+                setup.parent / f"bin/windows-{new_arch}/sap-gui-stable.exe"
+            ).read_bytes()
+            run_one("rollback", "workbuddy")
+            assert [p.read_bytes() for p in files] == prior_config
+            assert json.loads(state.read_bytes()) == original_state
+            print(f"PASS WorkBuddy removal v1 {old_arch} to {new_arch} and rollback")
+            run_one("install", "workbuddy", new_arch)
+            other, commands = snapshot()
+            trial = P(commands[1])
+            assert other == before and commands == [str(exe), str(trial), str(exe)]
+            assert trial != exe and trial.is_relative_to(root / "versions")
+            assert trial.read_bytes() == (
+                setup.parent / f"bin/windows-{new_arch}/sap-gui-stable.exe"
+            ).read_bytes()
+            assert all(files[i].read_bytes() == prior_config[i] for i in (0, 2))
+            assert hashlib.sha256(exe.read_bytes()).digest() == digest
+            handshake(trial)
+            run_one("install", "codex", new_arch)
+            assert snapshot() == (before, [str(trial), str(trial), str(exe)])
+            run_one("rollback", "workbuddy")
+            assert snapshot() == (before, [str(trial), str(exe), str(exe)])
+            assert all(files[i].read_bytes() == prior_config[i] for i in (1, 2))
+            handshake(trial)
+            run_one("rollback", "codex")
+            assert not trial.exists() and json.loads(state.read_bytes()) == original_state
+            assert snapshot() == prior and [p.read_bytes() for p in files] == prior_config
+            assert hashlib.sha256(exe.read_bytes()).digest() == digest
+            print(f"PASS staged v1 {old_arch} to v2 {new_arch}, WorkBuddy first, shared rollback")
+
+            installed = P(apply("install", "-arch", new_arch))
+            assert (
+                installed.read_bytes()
+                == (
+                    setup.parent / f"bin/windows-{new_arch}/sap-gui-stable.exe"
+                ).read_bytes()
+            )
+            subprocess.run(
+                [setup, "rollback", "-clients", "all"],
+                env=env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            assert (
+                snapshot() == prior
+                and hashlib.sha256(exe.read_bytes()).digest() == digest
+            )
+            assert [path.read_bytes() for path in files] == prior_config
+            print(
+                f"PASS v1 {old_arch} to v2 {new_arch} and rollback, binary and settings restored"
+            )
+        apply("uninstall")
 
 
 with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
@@ -292,15 +407,25 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
         base = P(d) / arch
         fixture = base / "SAP/FrontEnd/SAPgui/saplogon.exe"
         fixture.parent.mkdir(parents=True)
-        fixture.write_bytes((P(d) / f"bin/windows-{arch}/sap-gui-stable.exe").read_bytes())
+        fixture.write_bytes(
+            (P(d) / f"bin/windows-{arch}/sap-gui-stable.exe").read_bytes()
+        )
         mixed[key] = str(base)
     mixed["ProgramFiles"] = mixed["ProgramFiles(x86)"]
     declined = subprocess.run(
-        [setup], env=mixed, input=b"1\n\n\n", capture_output=True, timeout=20, check=True
+        [setup],
+        env=mixed,
+        input=b"1\n\n\n",
+        capture_output=True,
+        timeout=20,
+        check=True,
     )
     assert "无法确定" in declined.stdout.decode("utf8")
     refused = subprocess.run(
-        [setup, "install", "-clients", "codex"], env=mixed, capture_output=True, timeout=20
+        [setup, "install", "-clients", "codex"],
+        env=mixed,
+        capture_output=True,
+        timeout=20,
     )
     assert refused.returncode == 1 and b"-arch" in refused.stderr
     assert not (P(d) / "config.toml").exists()

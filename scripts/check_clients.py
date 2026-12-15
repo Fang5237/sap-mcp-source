@@ -13,6 +13,7 @@ import time
 
 name = "sap-gui-stable"
 parser = distribution_parser()
+parser.add_argument("--arch", choices=("386", "amd64"), default="amd64")
 parser.add_argument("client", choices=("claude", "codex", "workbuddy"))
 options = parser.parse_args()
 buddy = options.client == "workbuddy"
@@ -81,7 +82,7 @@ if buddy:
         "--strict-mcp-config",
     ]
 sp.run(
-    [setup, "install", "-arch", "amd64", "-clients", options.client],
+    [setup, "install", "-arch", options.arch, "-clients", options.client],
     env=env,
     cwd=home,
     check=True,
@@ -100,94 +101,142 @@ if buddy:
     ]
     entry["command"] = sys.executable
     cfg.write_text(json.dumps(config), encoding="utf8")
-p = sp.Popen(
-    cmd,
-    stdin=sp.PIPE,
-    stdout=sp.PIPE,
-    stderr=sp.DEVNULL,
-    cwd=home,
-    env=env,
-    creationflags=sp.CREATE_NO_WINDOW,
+
+
+# Pin both public inventories independently of the service policy implementation.
+READ_ONLY = set(
+    """
+health_check list_instances list_connections connect_existing disconnect
+get_session_info get_screen_info read_field read_table get_screen_tree
+find_control get_status_bar get_popup list_tables get_selection_screen
+wait_ready get_table_summary export_excel get_export_status cancel_export
+list_query_templates
+""".split()
 )
-timer = threading.Timer(40, p.kill)
-timer.start()
+ASSISTED_ONLY = set(
+    """
+connect execute_transaction send_key set_field set_batch_fields press_button
+select_checkbox run_query_template
+""".split()
+)
 
 
-def send(d):
-    p.stdin.write(json.dumps(d).encode() + b"\n")
-    p.stdin.flush()
+def check_names(tools, readonly):
+    expected = READ_ONLY if readonly else READ_ONLY | ASSISTED_ONLY
+    names = [item if isinstance(item, str) else item["name"] for item in tools]
+    actual = set(names)
+    required = {"sap_" + tool for tool in expected}
+    assert len(actual) == len(names), "duplicate tool names"
+    assert actual == required, (required - actual, actual - required)
 
 
-def rpc(i, m, a):
-    if claude:
-        send(
-            dict(
-                type="control_request", request_id=str(i), request=dict(subtype=m, **a)
-            )
-        )
-    else:
-        send(dict(id=i, method=m, params=a))
-    for line in p.stdout:
-        d = json.loads(line)
+def discover(readonly):
+    if buddy:
+        observed.unlink(missing_ok=True)
+    p = sp.Popen(
+        cmd,
+        stdin=sp.PIPE,
+        stdout=sp.PIPE,
+        stderr=sp.DEVNULL,
+        cwd=home,
+        env=env,
+        creationflags=sp.CREATE_NO_WINDOW,
+    )
+    timer = threading.Timer(40, p.kill)
+    timer.start()
+
+    def send(d):
+        p.stdin.write(json.dumps(d).encode() + b"\n")
+        p.stdin.flush()
+
+    def rpc(i, m, a):
         if claude:
-            r = d.get("response", {})
-            if isinstance(r, dict) and r.get("request_id") == str(i):
-                return r.get("response", {})
-        elif d.get("id") == i:
-            if "error" in d:
-                raise ValueError(str(d["error"]["message"])[:100])
-            return d["result"]
-    raise ValueError("EOF")
+            send(
+                dict(
+                    type="control_request",
+                    request_id=str(i),
+                    request=dict(subtype=m, **a),
+                )
+            )
+        else:
+            send(dict(id=i, method=m, params=a))
+        for line in p.stdout:
+            d = json.loads(line)
+            if claude:
+                r = d.get("response", {})
+                if isinstance(r, dict) and r.get("request_id") == str(i):
+                    return r.get("response", {})
+            elif d.get("id") == i:
+                if "error" in d:
+                    raise ValueError(str(d["error"]["message"])[:100])
+                return d["result"]
+        raise ValueError("EOF")
+
+    try:
+        if claude:
+            rpc(1, "initialize", {})
+            if buddy:
+                for _ in range(40):
+                    if observed.exists() and observed.stat().st_size:
+                        break
+                    time.sleep(0.25)
+                assert observed.exists(), "tool list not requested"
+                tools = json.loads(observed.read_text())
+                check_names(tools, readonly)
+                print("WorkBuddy CLI received tools/list", len(tools))
+                return
+            for i in range(2, 15):
+                time.sleep(1)
+                r = rpc(i, "mcp_status", {})
+                items = [s for s in r.get("mcpServers", []) if s["name"] == name]
+                if items and items[0]["status"] == "connected":
+                    break
+            print(
+                options.client, [(s["status"], len(s.get("tools", []))) for s in items]
+            )
+            assert len(items) == 1 and items[0]["status"] == "connected"
+            check_names(items[0]["tools"], readonly)
+        else:
+            rpc(
+                1,
+                "initialize",
+                dict(
+                    clientInfo=dict(name="localcheck", version="1"),
+                    capabilities=dict(experimentalApi=True),
+                ),
+            )
+            send(dict(method="initialized"))
+            a = rpc(2, "mcpServerStatus/list", dict(serverName=name))
+            print(
+                "Codex",
+                [(s["name"], len(s["tools"])) for s in a["data"] if s["name"] == name],
+                flush=True,
+            )
+            (server,) = [s for s in a["data"] if s["name"] == name]
+            check_names(server["tools"], readonly)
+    finally:
+        p.stdin.close()
+        timer.cancel()
+        try:
+            p.wait(4)
+        except sp.TimeoutExpired:
+            p.kill()
+            p.wait()
 
 
 try:
-    if claude:
-        rpc(1, "initialize", {})
-        if buddy:
-            for _ in range(40):
-                if observed.exists() and observed.stat().st_size:
-                    break
-                time.sleep(0.25)
-            assert observed.exists(), "tool list not requested"
-            tools = json.loads(observed.read_text())
-            assert len(set(tools)) == 29 and all(t.startswith("sap_") for t in tools)
-            print("WorkBuddy CLI received tools/list", len(tools))
-            sys.exit(0)
-        for i in range(2, 15):
-            time.sleep(1)
-            r = rpc(i, "mcp_status", {})
-            items = [s for s in r.get("mcpServers", []) if s["name"] == name]
-            if items and items[0]["status"] == "connected":
-                break
-        print(options.client, [(s["status"], len(s.get("tools", []))) for s in items])
-        assert (
-            items
-            and items[0]["status"] == "connected"
-            and len(items[0].get("tools", [])) == 29
-        )
-    else:
-        rpc(
-            1,
-            "initialize",
-            dict(
-                clientInfo=dict(name="localcheck", version="1"),
-                capabilities=dict(experimentalApi=True),
-            ),
-        )
-        send(dict(method="initialized"))
-        a = rpc(2, "mcpServerStatus/list", dict(serverName=name))
-        print(
-            "Codex",
-            [(s["name"], len(s["tools"])) for s in a["data"] if s["name"] == name],
-            flush=True,
-        )
-        assert any(s["name"] == name and len(s["tools"]) == 29 for s in a["data"])
+    marker = pathlib.Path(home) / "SAPGUIStable" / "readonly"
+    assert not marker.exists()
+    discover(False)
+    marker.write_text("1", encoding="ascii")
+    discover(True)
+    marker.unlink()
+    discover(False)
+    print(
+        "PASS",
+        options.client,
+        options.arch,
+        "exact tool names after restart: assisted -> read-only -> assisted",
+    )
 finally:
-    p.stdin.close()
-    timer.cancel()
-    try:
-        p.wait(4)
-    except sp.TimeoutExpired:
-        p.kill()
-        p.wait()
     sandbox.cleanup()

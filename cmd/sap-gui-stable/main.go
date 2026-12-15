@@ -18,7 +18,7 @@ import (
 func server(h *host.Host) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: sap.Name, Version: sap.Version}, &mcp.ServerOptions{
 		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Instructions: "先检查健康状态，再列出连接，优先绑定已有空闲会话。保存、提交、过账或切换有未保存数据的窗口，必须由用户明确授权。不要在消息中索取密码。操作超时请核实 SAP 实际状态，不要自动重试。读取长表请分页。",
+		Instructions: "先检查健康状态，再列出连接，优先绑定已有空闲会话。辅助查询模式下，结构查询优先用 sap_run_query_template，检查个人设置页面结构并返回主菜单用 su3_structure。模板中断后请人工核对，不要改用通用事务或按键重试。保存、提交、过账或切换有未保存数据的窗口，每次都必须由用户明确授权。不要在消息中索取密码。操作超时请核实 SAP 实际状态，不要自动重试。读取长表请分页。",
 	})
 	for _, spec := range sap.VisibleTools() {
 		s.AddTool(&mcp.Tool{Name: spec.Name, Description: spec.Description, InputSchema: spec.Schema,

@@ -16,14 +16,7 @@ func TestTemplates(t *testing.T) {
 		}
 		return orig.invoke(m, k, a...)
 	})
-	calls := 0
-	c.confirm = func(body string) bool {
-		if strings.Contains(body, "private") || !strings.Contains(body, c.channel) {
-			t.Fatal("confirmation")
-		}
-		calls++
-		return calls <= 2
-	}
+	c.confirm = func(string) bool { t.Fatal("unexpected template prompt"); return false }
 	run := func(id string) Result {
 		b, _ := json.Marshal(Result{"template_id": id})
 		return c.secure(Request{"sap_run_query_template", b})
@@ -35,10 +28,10 @@ func TestTemplates(t *testing.T) {
 		t.Fatal(r)
 	}
 	r := run("table_inventory")
-	if r["count"] != 1 || r["tables"].([]Result)[0]["total_rows"] != 23 || g.reads != 0 || calls != 2 {
+	if r["count"] != 1 || r["tables"].([]Result)[0]["total_rows"] != 23 || g.reads != 0 {
 		t.Fatal(r)
 	}
-	if r = run("table_inventory"); r["code"] != "CONSENT_DENIED" || calls != 3 {
+	if r = run("table_inventory"); r["ok"] != true || g.reads != 0 {
 		t.Fatal(r)
 	}
 }

@@ -17,9 +17,9 @@ import (
 )
 
 func (env Environment) Summary() string {
-	h, _, e := env.load()
+	snap, e := env.inspect()
 	if e != nil {
-		return "安装记录异常，请勿覆盖配置"
+		return e.Error()
 	}
 	found := env.Detected()
 	var lines []string
@@ -28,13 +28,20 @@ func (env Environment) Summary() string {
 		if slices.Contains(found, n) {
 			state = "已检测，尚未配置"
 		}
-		if p := current(h[n]); p != "" {
-			state = "配置或程序异常，请修复"
-			if ok, _ := env.configured(n, p); ok {
-				state = "配置正常，连接以客户端显示为准"
-				if n == "workbuddy" {
-					state = "配置正常，首次使用请检查信任"
-				}
+		if issue := snap.issues[n]; issue != nil {
+			if n == "workbuddy" && snap.removedWorkBuddy() {
+				lines = append(lines, restoreWorkBuddy)
+				continue
+			}
+			if issue != missingProgram {
+				lines = append(lines, issue.Error())
+				continue
+			}
+			state = "配置或程序异常，程序缺失"
+		} else if current(snap.states[n]) != "" {
+			state = "配置正常，连接以客户端显示为准"
+			if n == "workbuddy" {
+				state = "配置正常，首次使用可能需信任"
 			}
 		}
 		lines = append(lines, n+"    "+state)
@@ -55,10 +62,11 @@ func (env Environment) checkClients(ctx context.Context, names []string, live bo
 	if len(names) == 0 {
 		return "请先选择客户端。"
 	}
-	h, _, err := env.load()
+	snap, err := env.inspect()
 	if err != nil {
-		return "安装记录异常，请保留原配置并联系 IT。"
+		return err.Error()
 	}
+	blocked := snap.conflict()
 	var paths, lines []string
 	groups := make(map[string][]string)
 	for _, name := range names {
@@ -66,13 +74,25 @@ func (env Environment) checkClients(ctx context.Context, names []string, live bo
 			return "检测已取消。"
 		}
 		label := map[string]string{"codex": "Codex", "workbuddy": "WorkBuddy", "claude": "Claude Code"}[name]
-		path := current(h[name])
-		if path == "" {
-			lines = append(lines, label+" 未检查：尚未安装，请先点「安装 / 修复」。")
+		path := current(snap.states[name])
+		if issue := snap.issues[name]; issue != nil {
+			if name == "workbuddy" && snap.removedWorkBuddy() {
+				lines = append(lines, restoreWorkBuddy)
+				continue
+			}
+			msg := "配置或程序异常。" + stopAdvice
+			if issue == missingProgram && blocked == nil {
+				msg = issue.Error()
+			}
+			lines = append(lines, label+" 未检查："+msg)
 			continue
 		}
-		if ok, err := env.configured(name, path); err != nil || !ok {
-			lines = append(lines, label+" 未检查：配置或程序异常。请退出客户端后点「安装 / 修复」，如有冲突请联系 IT。")
+		if path == "" {
+			msg := "尚未安装，请先点「安装 / 修复」。"
+			if blocked != nil {
+				msg = blocked.Error()
+			}
+			lines = append(lines, label+" 未检查："+msg)
 			continue
 		}
 		if len(groups[path]) == 0 {
