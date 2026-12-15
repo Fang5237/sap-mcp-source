@@ -508,22 +508,66 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         snapshot(main, "center-compact.png")
         check_navigation(main, controls)
         reports = pathlib.Path(d) / "SAPGUIStable/diagnostics"
-        for answer in (win32con.IDNO, win32con.IDYES):
+        export_marker = reports.parent / "export-dir"
+        missing = pathlib.Path(d) / "private-export-not-created"
+        export_marker.write_text(str(missing), encoding="utf8")
+
+        def preview_report(answer):
             click("诊断包")
             modal = wait_for(
                 lambda: next(
                     (h for h in windows() if gui.GetClassName(h) == "#32770"), None
                 )
             )
+            children = []
+            gui.EnumChildWindows(modal, owned, children)
+            message = next(
+                edit_text(h) for h in children if "保存诊断包？" in edit_text(h)
+            )
+            prefix = "以下是诊断包的全部内容。仅保存到本机，不会上传。\r\n\r\n"
+            suffix = "\r\n\r\n保存诊断包？"
+            assert message.startswith(prefix) and message.endswith(suffix)
+            content = message[len(prefix) : -len(suffix)]
+            assert (
+                "预期 21 项工具" in content
+                and d not in content
+                and "尚未创建" in content
+            )
             gui.PostMessage(gui.GetDlgItem(modal, answer), win32con.BM_CLICK, 0, 0)
             wait_for(lambda: not gui.IsWindow(modal) and gui.IsWindowEnabled(main))
-            if answer == win32con.IDNO:
-                assert not list(reports.glob("*.zip"))
-        report = wait_for(lambda: next(reports.glob("*.zip"), None))
-        with zipfile.ZipFile(report) as archive:
-            assert archive.namelist() == ["summary.txt"]
-            content = archive.read("summary.txt").decode()
-            assert "预期 21 项工具" in content and d not in content
+            return content.encode("utf8")
+
+        preview_report(win32con.IDNO)
+        assert not reports.exists() and not missing.exists()
+
+        def denied_report():
+            preview_report(win32con.IDYES)
+            wait_for(
+                lambda: any(
+                    "无法保存诊断包" in edit_text(h)
+                    for h in controls
+                    if gui.GetClassName(h).lower() == "edit"
+                )
+            )
+
+        check_unwritable_directory(reports, denied_report)
+        previous = {}
+        for _ in range(2):
+            expected = preview_report(win32con.IDYES)
+            report = wait_for(
+                lambda: next(
+                    (p for p in reports.glob("*.zip") if p not in previous), None
+                )
+            )
+            with zipfile.ZipFile(report) as archive:
+                assert archive.namelist() == ["summary.txt"]
+                assert archive.read("summary.txt") == expected
+            previous[report] = report.read_bytes()
+            assert {p: p.read_bytes() for p in reports.iterdir()} == previous
+            assert not missing.exists()
+        print(
+            "PASS exact preview bytes, no export writes, denied save, two distinct complete ZIPs"
+        )
         click("切换权限")
         modal = wait_for(
             lambda: next(

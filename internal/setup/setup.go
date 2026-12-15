@@ -283,6 +283,14 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 	}
 	return target, nil
 }
+func (env Environment) configured(client, target string) (bool, error) {
+	b, err := read(env.Files[client])
+	if err != nil {
+		return false, err
+	}
+	next, err := edit(client, b, target, target)
+	return err == nil && bytes.Equal(b, next) && intact(target), nil
+}
 func (env Environment) Status(names []string) error {
 	h, _, e := env.load()
 	if e != nil {
@@ -295,12 +303,11 @@ func (env Environment) Status(names []string) error {
 			fmt.Println(client, "未安装")
 			continue
 		}
-		b, e := read(env.Files[client])
+		ok, e := env.configured(client, target)
 		if e != nil {
 			return e
 		}
-		next, e := edit(client, b, target, target)
-		if e != nil || !bytes.Equal(b, next) || !intact(target) {
+		if !ok {
 			failed = append(failed, client)
 		} else {
 			fmt.Println(client, "配置正常", target)

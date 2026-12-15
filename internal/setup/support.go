@@ -2,6 +2,8 @@ package setup
 
 import (
 	"archive/zip"
+	"bytes"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,14 +17,15 @@ type SupportPreview struct{ body string }
 
 func (env Environment) SupportPreview() SupportPreview {
 	mode := "辅助查询"
-	if sap.ReadOnly() {
+	ro := sap.ReadOnly()
+	if ro {
 		mode = "只读"
 	}
 	arch := DetectArch()
 	if arch == "" {
 		arch = "未识别，请核对 SAP GUI 位数"
 	}
-	return SupportPreview{strings.Join([]string{"SAP 智能助手 " + sap.Version, SystemSummary(), "SAP GUI 位数    " + arch, fmt.Sprintf("%s模式    预期 %d 项工具", mode, len(sap.VisibleTools())), env.Summary()}, "\r\n")}
+	return SupportPreview{strings.Join([]string{"SAP 智能助手 " + sap.Version, systemSummary(false), "SAP GUI 位数    " + arch, fmt.Sprintf("%s模式    预期 %d 项工具", mode, len(sap.ToolsForMode(ro))), env.Summary()}, "\r\n")}
 }
 func (s SupportPreview) Text() string { return s.body }
 func (s SupportPreview) Save(root string) (string, error) {
@@ -36,11 +39,12 @@ func (s SupportPreview) Save(root string) (string, error) {
 	if !sap.LocalDirectory(dir) {
 		return "", os.ErrInvalid
 	}
-	f, err := os.CreateTemp(dir, "SAP-diagnostics-*.zip")
-	if err != nil {
-		return "", err
-	}
-	z := zip.NewWriter(f)
+	return s.saveTo(filepath.Join(dir, "SAP-diagnostics-"+rand.Text()+".zip"))
+}
+
+func (s SupportPreview) saveTo(path string) (string, error) {
+	var data bytes.Buffer
+	z := zip.NewWriter(&data)
 	w, err := z.Create("summary.txt")
 	if err == nil {
 		_, err = w.Write([]byte(s.body))
@@ -48,12 +52,11 @@ func (s SupportPreview) Save(root string) (string, error) {
 	if e := z.Close(); err == nil {
 		err = e
 	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
 	if err != nil {
-		os.Remove(f.Name())
 		return "", err
 	}
-	return f.Name(), nil
+	if err := publish(path, data.Bytes(), false); err != nil {
+		return "", err
+	}
+	return path, nil
 }

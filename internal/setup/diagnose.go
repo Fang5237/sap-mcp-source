@@ -30,7 +30,7 @@ func (env Environment) Summary() string {
 		}
 		if p := current(h[n]); p != "" {
 			state = "配置或程序异常，请修复"
-			if env.Status([]string{n}) == nil {
+			if ok, _ := env.configured(n, p); ok {
 				state = "配置正常，连接以客户端显示为准"
 				if n == "workbuddy" {
 					state = "配置正常，首次使用请检查信任"
@@ -106,6 +106,9 @@ func Probe(ctx context.Context, path string, live bool) (string, error) {
 	return report, nil
 }
 func SystemSummary() string {
+	return systemSummary(true)
+}
+func systemSummary(probeWrite bool) string {
 	v := windows.RtlGetVersion()
 	desc := fmt.Sprintf("Windows %d.%d · %d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
 	if v.BuildNumber >= 22000 {
@@ -117,19 +120,36 @@ func SystemSummary() string {
 		desc += "    普通用户权限"
 	}
 	dir := sap.ExportDir()
-	if dir == "" || os.MkdirAll(dir, 0700) != nil {
+	if dir == "" {
+		return desc + "\r\n无法访问导出目录，请重新选择。"
+	}
+	if !probeWrite {
+		info, err := os.Stat(dir)
+		if os.IsNotExist(err) {
+			return desc + "\r\n导出目录尚未创建，未测试写入。"
+		}
+		if err != nil || !info.IsDir() {
+			return desc + "\r\n无法访问导出目录，请重新选择。"
+		}
+		return desc + "\r\n导出目录存在，写入权限请用本机自检确认。"
+	}
+	if os.MkdirAll(dir, 0700) != nil || !sap.LocalDirectory(dir) {
 		return desc + "\r\n无法访问导出目录，请重新选择。"
 	}
 	f, e := os.CreateTemp(dir, ".sap-check-*")
 	if e != nil {
 		return desc + "\r\n导出目录不可写"
 	}
-	f.Close()
-	os.Remove(f.Name())
-	p, _ := windows.UTF16PtrFromString(filepath.Clean(dir))
+	closeErr := f.Close()
+	if err := os.Remove(f.Name()); err != nil || closeErr != nil {
+		return desc + "\r\n导出目录测试文件关闭或清理失败，请联系 IT。"
+	}
+	p, err := nativePath(dir)
 	var free uint64
-	if windows.GetDiskFreeSpaceEx(p, &free, nil, nil) == nil {
+	if err == nil && windows.GetDiskFreeSpaceEx(p, &free, nil, nil) == nil {
 		desc += fmt.Sprintf("\r\n导出目录可写，剩余 %.1f GB", float64(free)/(1<<30))
+	} else {
+		desc += "\r\n导出目录可写，无法获取剩余空间。"
 	}
 	return desc
 }

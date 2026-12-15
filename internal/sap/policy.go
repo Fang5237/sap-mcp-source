@@ -289,7 +289,11 @@ func (c *controller) guarded(req Request) Result {
 	return c.execute(req)
 }
 func VisibleTools() []Spec {
-	ro := ReadOnly()
+	return ToolsForMode(ReadOnly())
+}
+
+// ToolsForMode keeps a diagnostic snapshot consistent if the local mode changes.
+func ToolsForMode(ro bool) []Spec {
 	out := []Spec{}
 	for _, s := range Tools() {
 		if Allowed(s.Name, ro) {
