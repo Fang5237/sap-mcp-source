@@ -246,10 +246,11 @@ def check_first_install(main, controls, click, edit_text, home, release):
         assert before == (state.read_bytes(), config.read_bytes())
         assert not peers[1].exists()
         assert not list((home / "SAPGUIStable/versions").rglob("*.exe"))
+        assert not list(home.rglob(".sap-new-*"))
 
     check_unwritable_directory(peers[0].parent, attempt)
     print(
-        "PASS denied config directory, restored peer and state, retained export sentinel"
+        "PASS denied config directory, intact peer and state, no staging files, retained export sentinel"
     )
     answer("安装 / 修复", "codex、workbuddy、claude")
     expect("29 项工具")

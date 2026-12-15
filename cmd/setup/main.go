@@ -28,7 +28,7 @@ func run() (result error) {
 		}
 		defer func() {
 			if result != nil {
-				fmt.Fprintln(os.Stderr, "操作失败", result)
+				fmt.Fprintln(os.Stderr, "操作失败", setup.MaintenanceMessage(result))
 			}
 			ask("\n按回车键退出。")
 		}()
@@ -102,7 +102,7 @@ func run() (result error) {
 func main() {
 	if e := run(); e != nil {
 		if len(os.Args) > 1 {
-			fmt.Fprintln(os.Stderr, "操作失败", e)
+			fmt.Fprintln(os.Stderr, "操作失败", setup.MaintenanceMessage(e))
 		}
 		os.Exit(1)
 	}

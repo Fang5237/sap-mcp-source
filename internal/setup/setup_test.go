@@ -53,6 +53,99 @@ func TestResolveArch(t *testing.T) {
 	}
 }
 
+func TestDiskFullBeforePublication(t *testing.T) {
+	for _, failAt := range []string{"program", "codex", "workbuddy", "claude", "state"} {
+		t.Run(failAt, func(t *testing.T) {
+			env := sandbox(t)
+			changes := []change{{"program", filepath.Join(env.Root, "versions", "new.exe"), nil, []byte("new")}}
+			for _, client := range Clients {
+				path := env.Files[client]
+				before, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				changes = append(changes, change{client, path, before, []byte("updated")})
+			}
+			state := filepath.Join(env.Root, "state.json")
+			if err := write(state, []byte("{}")); err != nil {
+				t.Fatal(err)
+			}
+			changes = append(changes, change{"state", state, []byte("{}"), []byte("new state")})
+			prepared := 0
+			err := transactWith(env.Root, changes, func(path string, data []byte) (string, error) {
+				ch := changes[prepared]
+				if path != ch.path || !bytes.Equal(data, ch.after) {
+					t.Fatal("unexpected staging order or content")
+				}
+				if ch.client == failAt {
+					return stageWith(path, data, func(f *os.File, b []byte) (int, error) {
+						n, err := f.Write(b[:len(b)/2])
+						if err != nil {
+							return n, err
+						}
+						return n, &os.PathError{Op: "write", Path: path, Err: windows.ERROR_DISK_FULL}
+					})
+				}
+				prepared++
+				return stage(path, data)
+			}, func(change, string) error {
+				t.Fatal("published before all writes completed")
+				return nil
+			})
+			if !errors.Is(err, windows.ERROR_DISK_FULL) || !strings.Contains(MaintenanceMessage(err), "磁盘空间不足") || strings.Contains(MaintenanceMessage(err), env.Root) {
+				t.Fatal(err)
+			}
+			for _, ch := range changes {
+				got, err := read(ch.path)
+				if err != nil || (got == nil) != (ch.before == nil) || !bytes.Equal(got, ch.before) {
+					t.Fatal("unexpected live file change", ch.client, err)
+				}
+			}
+			assertNoStagedFiles(t, filepath.Dir(env.Root))
+		})
+	}
+}
+
+func assertNoStagedFiles(t *testing.T, dir string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && strings.HasPrefix(entry.Name(), ".sap-new-") {
+			t.Errorf("staging file left behind: %s", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStagingCleanupFailure(t *testing.T) {
+	dir := t.TempDir()
+	changes := []change{{"codex", filepath.Join(dir, "config"), nil, []byte("data")}, {"state", filepath.Join(dir, "state"), nil, []byte("{}")}}
+	err := transactWith(dir, changes, func(path string, data []byte) (string, error) {
+		if path == changes[1].path {
+			return "", windows.ERROR_DISK_FULL
+		}
+		tmp, err := stage(path, data)
+		if err != nil {
+			return "", err
+		}
+		name, err := nativePath(tmp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { windows.CloseHandle(h) })
+		return tmp, nil
+	}, change.commit)
+	if !errors.Is(err, windows.ERROR_DISK_FULL) || !errors.Is(err, cleanupFailed) || MaintenanceMessage(err) != cleanupFailed.Error() || exists(changes[0].path) {
+		t.Fatal(err)
+	}
+}
+
 func TestMaintenanceFailures(t *testing.T) {
 	for _, tc := range []struct {
 		cause       error
@@ -76,18 +169,19 @@ func TestMaintenanceFailures(t *testing.T) {
 			exe := filepath.Join(env.Root, "program.exe")
 			state := filepath.Join(env.Root, "state.json")
 			changes := []change{{"program", exe, nil, []byte("service")}, {"codex", path, old, []byte("updated")}, {"state", state, nil, []byte("{}")}}
-			err = transactWith(env.Root, changes, func(c change) error {
+			err = transactWith(env.Root, changes, stage, func(c change, tmp string) error {
 				if c.client == "state" {
 					return &os.PathError{Op: "write", Path: state, Err: tc.cause}
 				}
 				if tc.failRestore && c.client == "codex" && bytes.Equal(c.after, old) {
 					return windows.ERROR_ACCESS_DENIED
 				}
-				return c.commit()
+				return c.commit(tmp)
 			})
 			if !errors.Is(err, tc.cause) || !strings.Contains(MaintenanceMessage(err), tc.want) || errors.Is(err, restoreFailed) != tc.failRestore {
 				t.Fatal(err)
 			}
+			assertNoStagedFiles(t, filepath.Dir(env.Root))
 			got, err := os.ReadFile(path)
 			if err != nil || exists(state) || exists(exe) != tc.failRestore {
 				t.Fatal("unexpected file state", err)
@@ -142,6 +236,7 @@ func TestLockedConfigRollsBackUpgrade(t *testing.T) {
 	if _, err = env.Apply("install", Clients, source); err == nil || !strings.Contains(err.Error(), "claude:") {
 		t.Fatalf("expected failed Claude commit, got %v", err)
 	}
+	assertNoStagedFiles(t, filepath.Dir(env.Root))
 	for path, expected := range before {
 		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, expected) {
 			t.Fatal("failed to restore", path, err)
@@ -187,13 +282,13 @@ func TestMissingAndEmptyAreDistinct(t *testing.T) {
 	if err := os.WriteFile(path, []byte{}, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := (change{"claude", path, nil, []byte("{}")}).commit(); err == nil {
+	if err := (change{"claude", path, nil, []byte("{}")}).commit(""); err == nil {
 		t.Fatal("overwrote newly created file")
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := (change{"claude", path, []byte{}, []byte("{}")}).commit(); err == nil {
+	if err := (change{"claude", path, []byte{}, []byte("{}")}).commit(""); err == nil {
 		t.Fatal("recreated deleted file")
 	}
 }
