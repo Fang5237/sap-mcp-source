@@ -25,7 +25,9 @@ try {
         & $exe version
         if($LASTEXITCODE -ne 0){throw "Version check failed $arch"}
     }
+    Invoke-CheckedGo run github.com/akavel/rsrc@v0.10.2 -arch 386 -manifest cmd/center/app.manifest -o cmd/center/resource_windows_386.syso
     $env:GOARCH='386'
+    Invoke-CheckedGo build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o (Join-Path $release '管理中心.exe') ./cmd/center
     Invoke-CheckedGo build -trimpath -buildvcs=false -ldflags '-s -w' -o (Join-Path $release '安装程序.exe') ./cmd/setup
     $env:GOARCH='amd64'
     if(-not $SkipTests){

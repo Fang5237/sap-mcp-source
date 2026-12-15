@@ -2,12 +2,12 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $utf8=[Text.UTF8Encoding]::new($false)
-$files=@('安装程序.exe','bin/windows-386/sap-gui-stable.exe','bin/windows-amd64/sap-gui-stable.exe')
-foreach($doc in Get-ChildItem (Join-Path $root 'docs') -Filter '*.txt' -File){
+$files=@('管理中心.exe','安装程序.exe','bin/windows-386/sap-gui-stable.exe','bin/windows-amd64/sap-gui-stable.exe')
+foreach($doc in Get-ChildItem (Join-Path $root 'docs') -File | Where-Object { $_.Extension -in '.txt','.html' }){
     Copy-Item -LiteralPath $doc.FullName -Destination $Release -Force
     $files+=$doc.Name
 }
-$modules=go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/setup ./cmd/sap-gui-stable
+$modules=go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/setup ./cmd/sap-gui-stable ./cmd/center
 if($LASTEXITCODE){throw 'Cannot enumerate Go dependencies'}
 $modules+=('Go runtime|'+(go env GOROOT))
 $licenses=foreach($line in ($modules | Sort-Object -Unique)){

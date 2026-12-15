@@ -1,9 +1,9 @@
-SAP GUI Stable 1.0.0 | Windows 同事版
+SAP GUI Stable 2.0.0-rc.1 | Windows 同事版
 
 一、首次使用
 1. 使用本人的 Windows 账号，在安装有 SAP GUI for Windows 的同一台电脑上运行。无需安装 Python、Go 或 Node.js。先安装要使用的 AI 客户端。使用前请确认公司允许该客户端处理相应 SAP 数据。
 2. 完全退出需要配置的客户端，含托盘中的 WorkBuddy。保留 SAP 窗口。将 ZIP 全部解压至本地，保持 bin 目录和安装程序.exe 同级。请通过可信渠道核对 ZIP 的 SHA-256。此包未做代码签名，如受公司策略限制请联系 IT。
-3. 双击安装程序.exe，选 1。回车选中检测到的全部客户端，或输入 codex,workbuddy,claude 中的一项或多项。程序按 SAP GUI 位数选择服务。32 位用 386，64 位用 amd64。64 位 Windows 也可能装了 32 位 SAP。
+3. 推荐打开管理中心.exe，按使用手册.html 操作。也可双击安装程序.exe，选 1。回车选中检测到的全部客户端，或输入 codex,workbuddy,claude 中的一项或多项。程序按 SAP GUI 位数选择服务。32 位用 386，64 位用 amd64。64 位 Windows 也可能装了 32 位 SAP。
 4. 重新打开客户端并新建对话。服务名为 sap-gui-stable。只在确认程序来源、路径及用途后信任该服务。它包含有写入能力的工具，请保留操作确认。
    Codex 可用 codex mcp get sap-gui-stable 查看配置。
    Claude Code 可用 claude mcp get sap-gui-stable 检查连接。
@@ -12,7 +12,7 @@ SAP GUI Stable 1.0.0 | Windows 同事版
 
 请只调用 sap_health_check 和 sap_list_connections。若有多个已登录窗口，请先让我选择。用 sap_connect_existing 绑定指定窗口，只读取会话与屏幕信息，最后用 sap_disconnect 解绑。不要登录、切换事务、按键、填表或提交。
 
-二、工具速查（共 16 项）
+二、工具速查（辅助查询模式共 29 项）
 检查环境    sap_health_check、sap_list_instances、sap_list_connections
 建立连接    sap_connect_existing 使用已有窗口，按 engine_index、connection_index、session_index 选择。sap_connect 可以新建连接及登录，需要单独授权。
 释放连接    sap_disconnect 对外部窗口只解绑。对本工具新建的会话可能关闭窗口，先确认无未保存内容。
@@ -20,8 +20,9 @@ SAP GUI Stable 1.0.0 | Windows 同事版
 界面操作    sap_execute_transaction、sap_send_key、sap_press_button
 填写内容    sap_set_field、sap_set_batch_fields、sap_select_checkbox
 
-三、表格读取
-适用于已显示的 ALV Grid 或经典表格。先取得实际 table_id，再以 columns_only=true 查看列。使用 columns 选择列键，start_row 从 0 开始，max_rows 默认 1000。建议先读 20 行。按 next_start_row 继续，直到为空。分页时不要改变排序、过滤和布局。工具可能滚动画面并尝试恢复位置。保留带前导零的编号为文本。
-如有错误或空值，先检查返回的错误详情和行号。出错的单元格可能为 null，不可当作金额零。批量填表失败也可能已有部分成功，请逐项核查。
+界面识别    sap_get_screen_tree、sap_find_control、sap_get_status_bar、sap_get_popup、sap_list_tables、sap_get_selection_screen、sap_wait_ready
+本地导出    sap_get_table_summary、sap_export_excel、sap_get_export_status、sap_cancel_export
+查询模板    sap_list_query_templates、sap_run_query_template
 
-仅将解压前的发布 ZIP 和校验信息发给同事。不要复制自己的客户端配置、备份、密码、会话内容或业务数据。
+三、数据使用
+默认仅提供结构。include_details=true 须本机逐次确认，读表须选列且一次最多 1000 行。导出时优先使用本地 Excel，保持会话打开。请在管理中心查看导出位置和操作记录。更多说明请打开使用手册.html。

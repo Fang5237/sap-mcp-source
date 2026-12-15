@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/go-ole/go-ole v1.3.0
 	github.com/joho/godotenv v1.5.1
+	github.com/lxn/walk v0.0.0-20210112085537-c389da54e794
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/tidwall/sjson v1.2.5
@@ -14,7 +15,6 @@ require (
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
-	github.com/lxn/walk v0.0.0-20210112085537-c389da54e794 // indirect
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e // indirect
 	github.com/richardlehane/mscfb v1.0.4 // indirect
 	github.com/richardlehane/msoleps v1.0.4 // indirect

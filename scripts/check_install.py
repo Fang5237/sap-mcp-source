@@ -1,6 +1,6 @@
 import hashlib, json, os, pathlib, subprocess, tempfile, tomllib, sys, zipfile
 P = pathlib.Path
-archive = P('dist/SAP-GUI-Stable-v1.0.0.zip').resolve()
+archive = P('dist/SAP-GUI-Stable-v2.0.0-rc.1.zip').resolve()
 if not __debug__: raise RuntimeError('Run without -O')
 def check(env, local):
     home = P(env['USERPROFILE'])
@@ -38,12 +38,14 @@ with tempfile.TemporaryDirectory(prefix='SAP test 中文 ') as d:
     with zipfile.ZipFile(archive) as z:
         entries = z.read('SHA256SUMS.txt').decode().splitlines()
         expected = {line.split('  ',1)[1]:line[:64] for line in entries}
-        assert len(z.namelist())==8 and set(z.namelist())==set(expected)|{'SHA256SUMS.txt'}
+        assert len(z.namelist())==10 and {'管理中心.exe','使用手册.html'} <= set(expected) and set(z.namelist())==set(expected)|{'SHA256SUMS.txt'}
         for path, digest in expected.items():
             assert '..' not in P(path).parts and not P(path).drive and not P(path).root
             assert hashlib.sha256(z.read(path)).hexdigest()==digest
         z.extractall(d)
     print('PASS ZIP and',len(expected),'member hashes')
     setup=P(d)/'安装程序.exe'
-    check(dict(os.environ,USERPROFILE=d,LOCALAPPDATA=d,CODEX_HOME=d,CLAUDE_CONFIG_DIR=d),False)
-    if sys.argv[1:]==['--local']: check(os.environ,True)
+    env=dict(os.environ,USERPROFILE=d,LOCALAPPDATA=d,CODEX_HOME=d,CLAUDE_CONFIG_DIR=d)
+    subprocess.run([P(d)/'管理中心.exe','--check-ui'],env=env,check=True,timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)
+    print('PASS hidden management window and controls')
+    check(env,False)
