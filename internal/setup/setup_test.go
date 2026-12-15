@@ -32,6 +32,27 @@ func sandbox(t *testing.T) Environment {
 	return env
 }
 
+func TestResolveArch(t *testing.T) {
+	for _, tc := range []struct {
+		files []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"missing"}, ""},
+		{[]string{"missing", "32", "32"}, "386"},
+		{[]string{"64", "missing"}, "amd64"},
+		{[]string{"64", "32"}, ""},
+		{[]string{"32", "missing", "64"}, ""},
+	} {
+		got := resolveArch(tc.files, func(file string) string {
+			return map[string]string{"32": "386", "64": "amd64"}[file]
+		})
+		if got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.files, got, tc.want)
+		}
+	}
+}
+
 func TestMaintenanceFailures(t *testing.T) {
 	for _, tc := range []struct {
 		cause       error

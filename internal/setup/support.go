@@ -21,10 +21,7 @@ func (env Environment) SupportPreview() SupportPreview {
 	if ro {
 		mode = "只读"
 	}
-	arch := DetectArch()
-	if arch == "" {
-		arch = "未识别，请核对 SAP GUI 位数"
-	}
+	arch := ArchLabel(DetectArch())
 	return SupportPreview{strings.Join([]string{"SAP 智能助手 " + sap.Version, systemSummary(false), "SAP GUI 位数    " + arch, fmt.Sprintf("%s模式    预期 %d 项工具", mode, len(sap.ToolsForMode(ro))), env.Summary()}, "\r\n")}
 }
 func (s SupportPreview) Text() string { return s.body }

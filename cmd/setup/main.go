@@ -32,7 +32,7 @@ func run() (result error) {
 			}
 			ask("\n按回车键退出。")
 		}()
-		fmt.Printf("SAP GUI Stable · 当前用户安装\n检测到 SAP 位数 %s，客户端 %s\n", arch, strings.Join(env.Detected(), " / "))
+		fmt.Printf("SAP GUI Stable · 当前用户安装\nSAP GUI 位数 %s，客户端 %s\n", setup.ArchLabel(arch), strings.Join(env.Detected(), " / "))
 		choice := ask("1 安装或升级   2 查看状态   3 回滚   4 卸载   0 退出\n请选择 [0] ")
 		switch choice {
 		case "1":
@@ -48,7 +48,10 @@ func run() (result error) {
 			return fmt.Errorf("无效选择")
 		}
 		if arch == "" && action == "install" {
-			arch = ask("未识别 SAP 位数，32 位输入 386，64 位输入 amd64 ")
+			arch = ask("请按实际使用的 SAP GUI 选择，不能仅凭 Windows 位数判断。32 位输入 386，64 位输入 amd64，不确定请回车退出并联系 IT ")
+			if arch == "" {
+				return nil
+			}
 		}
 		selected := ask("输入客户端名，多个以英文逗号分隔，直接回车选择所有已检测客户端 ")
 		if selected == "" {

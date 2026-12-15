@@ -72,7 +72,33 @@ func archOf(file string) string {
 	}
 	return ""
 }
+func ArchLabel(arch string) string {
+	switch arch {
+	case "386":
+		return "32 位（386）"
+	case "amd64":
+		return "64 位（amd64）"
+	default:
+		return "无法确定，请核对 SAP GUI 位数"
+	}
+}
+
+// Conflicting installations cannot tell us which SAP GUI an employee uses.
+func resolveArch(files []string, inspect func(string) string) string {
+	var found string
+	for _, file := range files {
+		if arch := inspect(file); arch != "" {
+			if found != "" && found != arch {
+				return ""
+			}
+			found = arch
+		}
+	}
+	return found
+}
+
 func DetectArch() string {
+	var files []string
 	for _, flag := range []uint32{registry.WOW64_64KEY, registry.WOW64_32KEY} {
 		k, e := registry.OpenKey(registry.LOCAL_MACHINE, "SOFTWARE\\SAP\\SAP Shared", registry.QUERY_VALUE|flag)
 		if e != nil {
@@ -81,20 +107,16 @@ func DetectArch() string {
 		dir, _, e := k.GetStringValue("SAPsysdir")
 		k.Close()
 		if e == nil && filepath.IsAbs(dir) {
-			if a := archOf(filepath.Join(dir, "sapfewse.ocx")); a != "" {
-				return a
-			}
+			files = append(files, filepath.Join(dir, "sapfewse.ocx"))
 		}
 	}
 	for _, v := range []string{"ProgramW6432", "ProgramFiles(x86)", "ProgramFiles"} {
 		dir := os.Getenv(v)
-		if dir != "" {
-			if a := archOf(filepath.Join(dir, "SAP", "FrontEnd", "SAPgui", "saplogon.exe")); a != "" {
-				return a
-			}
+		if filepath.IsAbs(dir) {
+			files = append(files, filepath.Join(dir, "SAP", "FrontEnd", "SAPgui", "saplogon.exe"))
 		}
 	}
-	return ""
+	return resolveArch(files, archOf)
 }
 
 type history map[string][]string

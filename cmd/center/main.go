@@ -29,7 +29,8 @@ func main() {
 	self, _ := os.Executable()
 	base := filepath.Dir(self)
 	detected := env.Detected()
-	arches := []string{"请选择 SAP 位数", "386", "amd64"}
+	arches := []string{"", "386", "amd64"}
+	labels := []string{"请选择 SAP 位数", setup.ArchLabel(arches[1]), setup.ArchLabel(arches[2])}
 	idx := max(0, slices.Index(arches, setup.DetectArch()))
 	refresh := func(note string) {
 		label := "辅助查询 · 每次操作需确认"
@@ -116,13 +117,16 @@ func main() {
 			}
 			a := arch.CurrentIndex()
 			if a < 1 && key == "install" {
-				refresh("请先确认 SAP GUI 位数，32 位选 386，64 位选 amd64。")
+				refresh("请先确认 SAP GUI 位数。64 位 Windows 也能运行 32 位 SAP GUI。不确定时请联系 IT。")
 				return
 			}
 			detail := "请先退出相关客户端。"
 			switch key {
 			case "install":
-				detail += "\r\nSAP GUI 位数为 " + arches[a] + "。"
+				detail += "\r\n所选 SAP GUI 位数为 " + labels[a] + "。"
+				if idx > 0 && idx != a {
+					detail += "\r\n本机检测到 " + labels[idx] + "，与所选位数不同。未核实请选「否」并联系 IT。"
+				}
 			case "rollback":
 				detail += "\r\n回退到旧版后新版保护将不再生效。"
 			case "uninstall":
@@ -131,7 +135,10 @@ func main() {
 			if !confirm("当前权限为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
 				return
 			}
-			source := filepath.Join(base, "bin", "windows-"+arches[max(a, 0)], "sap-gui-stable.exe")
+			var source string
+			if key == "install" {
+				source = filepath.Join(base, "bin", "windows-"+arches[a], "sap-gui-stable.exe")
+			}
 			applying = true
 			w.SetEnabled(false)
 			status.SetText("正在" + label + "，请稍候…")
@@ -166,7 +173,7 @@ func main() {
 				Label{Text: "SAP 智能助手", Font: Font{Family: "Microsoft YaHei UI", PointSize: 16, Bold: true}, TextColor: walk.RGB(16, 78, 106)},
 				Label{Text: "选择使用的客户端，确认 SAP GUI 位数后安装。安装完成后请重启客户端。"},
 				GroupBox{AssignTo: &maintenance, Title: "安装与维护", Layout: VBox{}, Children: []Widget{
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: arches, CurrentIndex: idx}}},
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: labels, CurrentIndex: idx}}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{Text: "卸载", OnClicked: action("uninstall", "卸载")}}}}},
 				Composite{AssignTo: &permissions, Layout: HBox{MarginsZero: true}, Children: []Widget{Label{AssignTo: &mode, StretchFactor: 2}, PushButton{Text: "切换权限", OnClicked: func() {
 					if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {

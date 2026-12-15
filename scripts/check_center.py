@@ -95,6 +95,8 @@ def check_first_install(main, controls, click, edit_text, home, release):
     peers = (home / ".workbuddy/mcp.json", home / ".claude.json")
     clients = ("Codex", "WorkBuddy", "Claude")
     combo = next(h for h in controls if gui.GetClassName(h).lower() == "combobox")
+    detected = gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
+    assert detected in (0, 1, 2)
     status = next(
         h
         for h in controls
@@ -138,6 +140,11 @@ def check_first_install(main, controls, click, edit_text, home, release):
         gui.EnumChildWindows(dialog, owned, children)
         message = " ".join(edit_text(h) for h in children)
         assert expected in message and "辅助查询" in message, message
+        if button == "安装 / 修复":
+            chosen = gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
+            assert chosen in (1, 2)
+            assert ("32 位（386）" if chosen == 1 else "64 位（amd64）") in message
+            assert ("与所选位数不同" in message) == (detected != 0 and chosen != detected)
         decision = win32con.IDYES if yes else win32con.IDNO
         gui.PostMessage(gui.GetDlgItem(dialog, decision), win32con.BM_CLICK, 0, 0)
         wait_for(lambda: not gui.IsWindow(dialog))
@@ -166,6 +173,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     assert "握手通过" not in edit_text(status)
     click("安装 / 修复")
     expect("请先确认 SAP GUI 位数")
+    expect("64 位 Windows 也能运行 32 位 SAP GUI")
     select(["Codex"], 1)
     answer("安装 / 修复", "386", False)
     assert not state.exists() and not config.exists()

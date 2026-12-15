@@ -286,6 +286,26 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
     print("PASS hidden management window and controls")
+    # Use the package's PE headers as fixtures. Neither fixture is executed.
+    mixed = env.copy()
+    for key, arch in [("ProgramW6432", "amd64"), ("ProgramFiles(x86)", "386")]:
+        base = P(d) / arch
+        fixture = base / "SAP/FrontEnd/SAPgui/saplogon.exe"
+        fixture.parent.mkdir(parents=True)
+        fixture.write_bytes((P(d) / f"bin/windows-{arch}/sap-gui-stable.exe").read_bytes())
+        mixed[key] = str(base)
+    mixed["ProgramFiles"] = mixed["ProgramFiles(x86)"]
+    declined = subprocess.run(
+        [setup], env=mixed, input=b"1\n\n\n", capture_output=True, timeout=20, check=True
+    )
+    assert "无法确定" in declined.stdout.decode("utf8")
+    refused = subprocess.run(
+        [setup, "install", "-clients", "codex"], env=mixed, capture_output=True, timeout=20
+    )
+    assert refused.returncode == 1 and b"-arch" in refused.stderr
+    assert not (P(d) / "config.toml").exists()
+    assert not (P(d) / "SAPGUIStable/state.json").exists()
+    print("PASS mixed SAP GUI architectures require a choice before install")
     profile = P(d).joinpath(*(["财务中心 共享办公 & 测试"] * 19))
     assert len(str(profile)) > 260
     check(env)
