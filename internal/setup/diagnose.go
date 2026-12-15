@@ -41,13 +41,66 @@ func (env Environment) Summary() string {
 	}
 	return strings.Join(lines, "\r\n")
 }
-func (env Environment) Program(name string) string {
-	h, _, _ := env.load()
-	p := current(h[name])
-	if intact(p) {
-		return p
+
+// CheckClients is local UI output. It includes the executable path for the
+// user's WorkBuddy trust decision and must never enter SupportPreview.
+func (env Environment) CheckClients(ctx context.Context, names []string, live bool) string {
+	return env.checkClients(ctx, names, live, Probe)
+}
+
+func (env Environment) checkClients(ctx context.Context, names []string, live bool, probe func(context.Context, string, bool) (string, error)) string {
+	if ctx.Err() != nil {
+		return "检测已取消。"
 	}
-	return ""
+	if len(names) == 0 {
+		return "请先选择客户端。"
+	}
+	h, _, err := env.load()
+	if err != nil {
+		return "安装记录异常，请保留原配置并联系 IT。"
+	}
+	var paths, lines []string
+	groups := make(map[string][]string)
+	for _, name := range names {
+		if ctx.Err() != nil {
+			return "检测已取消。"
+		}
+		label := map[string]string{"codex": "Codex", "workbuddy": "WorkBuddy", "claude": "Claude Code"}[name]
+		path := current(h[name])
+		if path == "" {
+			lines = append(lines, label+" 未检查：尚未安装，请先点「安装 / 修复」。")
+			continue
+		}
+		if ok, err := env.configured(name, path); err != nil || !ok {
+			lines = append(lines, label+" 未检查：配置或程序异常。请退出客户端后点「安装 / 修复」，如有冲突请联系 IT。")
+			continue
+		}
+		if len(groups[path]) == 0 {
+			paths = append(paths, path)
+		}
+		groups[path] = append(groups[path], label)
+	}
+	for _, path := range paths {
+		if ctx.Err() != nil {
+			return "检测已取消。"
+		}
+		clients := groups[path]
+		report, err := probe(ctx, path, live)
+		if ctx.Err() != nil {
+			return "检测已取消。"
+		}
+		if err != nil {
+			report += " 检查未完成：" + err.Error()
+		}
+		lines = append(lines, strings.Join(clients, "、")+" 配置和程序完整。"+strings.TrimSpace(report))
+		if err == nil && slices.Contains(clients, "WorkBuddy") {
+			lines = append(lines, "WorkBuddy 如提示信任，请本人核对服务名 "+sap.Name+" 和下方程序路径。不一致请取消。", path)
+		}
+	}
+	if len(paths) > 0 {
+		lines = append(lines, "本机自检无法确认客户端已连接。请在客户端查看 "+sap.Name+" 的工具列表。")
+	}
+	return strings.Join(lines, "\r\n")
 }
 func Probe(ctx context.Context, path string, live bool) (string, error) {
 	start := time.Now()

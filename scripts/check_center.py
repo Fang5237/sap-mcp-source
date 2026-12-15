@@ -154,10 +154,16 @@ def check_first_install(main, controls, click, edit_text, home, release):
         assert exe.is_relative_to(home) and exe.is_file()
         return exe
 
+    expect("自检核对所选客户端配置和本机 MCP 通信")
     select([], 0)
+    click("本机自检")
+    expect("请先选择客户端")
     click("安装 / 修复")
     expect("请先选择客户端")
     select(["Codex"], 0)
+    click("本机自检")
+    expect("Codex 未检查：尚未安装")
+    assert "握手通过" not in edit_text(status)
     click("安装 / 修复")
     expect("请先确认 SAP GUI 位数")
     select(["Codex"], 1)
@@ -225,6 +231,23 @@ def check_first_install(main, controls, click, edit_text, home, release):
     answer("安装 / 修复", "codex、workbuddy、claude")
     expect("29 项工具")
     assert all(p.is_file() for p in peers)
+    expect("Codex、WorkBuddy、Claude Code 配置和程序完整。MCP 本机握手通过")
+    expect("本机自检无法确认客户端已连接")
+    command = json.loads(state.read_bytes())["workbuddy"][-1]
+    assert command in edit_text(status) and edit_text(status).count("握手通过") == 1
+    original = peers[0].read_bytes()
+    try:
+        damaged = json.loads(original)
+        damaged["mcpServers"]["sap-gui-stable"]["args"] = ["invalid"]
+        peers[0].write_text(json.dumps(damaged), encoding="utf8")
+        click("本机自检")
+        expect("WorkBuddy 未检查：配置或程序异常")
+        expect("Codex、Claude Code 配置和程序完整。MCP 本机握手通过")
+        assert command not in edit_text(status)
+        assert json.loads(peers[0].read_bytes()) == damaged
+    finally:
+        peers[0].write_bytes(original)
+    print("PASS mixed client configuration, shared handshake and local trust path")
 
 
 def check_navigation(main, controls):
@@ -468,7 +491,8 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
 
         wait_for(
             lambda: any(
-                "21 项工具" in edit_text(h)
+                "MCP 本机握手通过，21 项工具" in edit_text(h)
+                and "本机自检无法确认客户端已连接" in edit_text(h)
                 for h in controls
                 if gui.GetClassName(h).lower() == "edit"
             )
@@ -530,6 +554,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             suffix = "\r\n\r\n保存诊断包？"
             assert message.startswith(prefix) and message.endswith(suffix)
             content = message[len(prefix) : -len(suffix)]
+            assert "如提示信任" not in content and ".exe" not in content.lower()
             assert (
                 "预期 21 项工具" in content
                 and d not in content

@@ -63,17 +63,19 @@ func main() {
 			status.SetFocus()
 		}
 	}
-	runProbe := func(live bool, prefix string) {
-		var paths []string
+	selectedClients := func() []string {
+		var names []string
 		for i, b := range boxes {
 			if b.Checked() {
-				if p := env.Program(setup.Clients[i]); p != "" && !slices.Contains(paths, p) {
-					paths = append(paths, p)
-				}
+				names = append(names, setup.Clients[i])
 			}
 		}
-		if len(paths) == 0 {
-			refresh("请选择已安装且文件完整的客户端。")
+		return names
+	}
+	runProbe := func(live bool, prefix string) {
+		names := selectedClients()
+		if len(names) == 0 {
+			refresh("请先选择客户端。")
 			return
 		}
 
@@ -82,16 +84,9 @@ func main() {
 		busy(true)
 		status.SetText(prefix + "正在检查，请稍候…")
 		go func() {
-			note := prefix + setup.SystemSummary()
-			for _, p := range paths {
-				if ctx.Err() != nil {
-					break
-				}
-				r, err := setup.Probe(ctx, p, live)
-				note += "\r\n" + r
-				if err != nil {
-					note += "\r\n" + err.Error()
-				}
+			note := prefix + env.CheckClients(ctx, names, live)
+			if ctx.Err() == nil {
+				note += "\r\n\r\n" + setup.SystemSummary()
 			}
 			w.Synchronize(func() {
 				if ctx.Err() != nil {
@@ -114,12 +109,7 @@ func main() {
 	}
 	action := func(key, label string) func() {
 		return func() {
-			var names []string
-			for i, b := range boxes {
-				if b.Checked() {
-					names = append(names, setup.Clients[i])
-				}
-			}
+			names := selectedClients()
 			if len(names) == 0 {
 				refresh("请先选择客户端。")
 				return
@@ -159,9 +149,6 @@ func main() {
 					}
 					if key == "install" {
 						note := "配置已更新，请重启所选客户端。"
-						if slices.Contains(names, "workbuddy") {
-							note += "WorkBuddy 首次使用时请核对信任提示。"
-						}
 						runProbe(false, note+"\r\n")
 						return
 					}
@@ -235,7 +222,7 @@ func main() {
 		walk.MsgBox(nil, "管理中心", "界面初始化失败，请检查完整解压包。", walk.MsgBoxIconError)
 		return
 	}
-	refresh("本机配置概览   ·   自检仅验证所选程序的 MCP 通信。")
+	refresh("本机配置概览   ·   自检核对所选客户端配置和本机 MCP 通信。")
 	if smoke {
 		if w.Handle() == 0 || status.Text() == "" || mode.Text() == "" || arch.CurrentIndex() < 0 || boxes[2] == nil {
 			os.Exit(3)
