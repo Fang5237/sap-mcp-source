@@ -29,6 +29,7 @@ func TestLargeWorkbook(t *testing.T) {
 				g.rows = total
 				g.classic = classic
 				g.height = 35
+				g.values = map[int]string{sheetRows - 2: "00001234567890123456", sheetRows - 1: "1,234.50-", sheetRows: "15/12/2026", sheetRows + 1: "=1+1"}
 				c.confirm = func(string) bool { return true }
 				runtime.GC()
 				var m runtime.MemStats
@@ -49,6 +50,9 @@ func TestLargeWorkbook(t *testing.T) {
 					t.Fatal(c.job.state, c.job.rows, g.top)
 				}
 				t.Logf("export=%v sampled heap=%.2f MiB", time.Since(start), float64(peak)/(1<<20))
+				if total > sheetRows {
+					checkWithOpenpyxl(t, filepath.Join(dir, c.job.filename), g.values)
+				}
 				f, e := excelize.OpenFile(filepath.Join(dir, c.job.id+".xlsx"))
 				if e != nil {
 					t.Fatal(e)
@@ -88,6 +92,9 @@ func TestLargeWorkbook(t *testing.T) {
 						expected := fmt.Sprintf("%06d", count)
 						if classic && count == 3 {
 							expected = ""
+						}
+						if value, ok := g.values[count]; ok {
+							expected = value
 						}
 						if classic && (len(cells) != 2 || cells[1] != "false") {
 							t.Fatal(count, cells)

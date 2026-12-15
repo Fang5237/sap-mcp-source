@@ -36,6 +36,8 @@ func collectionOf(items ...any) node {
 }
 
 type fixture struct {
+	columnOrder                                   []any
+	values                                        map[int]string
 	formula                                       bool
 	rows, height, top, generation, scrolls, reads int
 	classic, blocked, ignoreRestore               bool
@@ -94,10 +96,16 @@ func (f *fixture) grid() node {
 			}
 			return f.top, nil
 		case "ColumnCount":
+			if f.columnOrder != nil {
+				return len(f.columnOrder), nil
+			}
 			return 2, nil
 		case "Columns":
 			return collectionOf(mockProps(Result{"Title": "物料"}), mockProps(Result{"Title": "勾选"})), nil
 		case "ColumnOrder":
+			if f.columnOrder != nil {
+				return collectionOf(f.columnOrder...), nil
+			}
 			return collectionOf("MATNR", "CHECK"), nil
 		case "GetDisplayedColumnTitle":
 			return "中文", nil
@@ -118,6 +126,9 @@ func (f *fixture) grid() node {
 			if r == 3 {
 				v = ""
 			}
+			if value, ok := f.values[r]; ok {
+				v = value
+			}
 			return mockProps(Result{"Name": "MATNR", "Type": "GuiTextField", "Text": v}), nil
 		case "GetCellValue":
 			row := a[0].(int)
@@ -130,6 +141,9 @@ func (f *fixture) grid() node {
 			}
 			if a[1] == "CHECK" {
 				return "", nil
+			}
+			if value, ok := f.values[row]; ok {
+				return value, nil
 			}
 			return fmt.Sprintf("%06d", row), nil
 		}

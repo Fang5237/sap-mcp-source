@@ -11,9 +11,25 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 const sheetRows = 1048575
+
+// Excelize truncates longer strings silently, counting supplementary runes twice.
+func exceedsCellLimit(s string) bool {
+	if len(s) <= excelize.TotalCellChars {
+		return false
+	}
+	units := 0
+	for _, r := range s {
+		units += utf16.RuneLen(r)
+		if units > excelize.TotalCellChars {
+			return true
+		}
+	}
+	return false
+}
 
 type exportJob struct {
 	started                time.Time
@@ -69,7 +85,7 @@ func (c *controller) startExport(a args) Result {
 	total := r["total_rows"].(int)
 	limit := min(total-a.i("start_row"), a.i("max_rows"))
 	cols := r["columns"].([]string)
-	if limit < 0 || a.i("max_rows") < 1 || len(cols) < 1 || len(cols) > 16384 {
+	if limit < 0 || a.i("max_rows") < 1 || len(cols) < 1 || len(cols) > excelize.MaxColumns {
 		return Failure("EXPORT_RANGE", "请缩小范围")
 	}
 	before, e := c.fingerprint()
@@ -119,11 +135,20 @@ func (j *exportJob) newSheet() bool {
 		return false
 	}
 	header := make([]any, len(cols))
+	// Setting each column separately repeatedly rebuilds Excelize's column list.
+	first := 1
+	width := func(k string) int { return min(48, max(18, len(k)+3)) }
 	for i, k := range cols {
-		if len([]rune(k)) > 32767 || j.stream.SetColWidth(i+1, i+1, float64(min(48, max(18, len(k)+3)))) != nil {
+		if exceedsCellLimit(k) {
 			return false
 		}
 		header[i] = k
+		if i+1 == len(cols) || width(k) != width(cols[i+1]) {
+			if j.stream.SetColWidth(first, i+1, float64(width(k))) != nil {
+				return false
+			}
+			first = i + 2
+		}
 	}
 	return j.stream.SetRow("A1", header) == nil
 }
@@ -207,7 +232,7 @@ func (c *controller) page(j *exportJob) string {
 				return "PARTIAL_READ"
 			}
 			s := fmt.Sprint(v)
-			if len([]rune(s)) > 32767 {
+			if exceedsCellLimit(s) {
 				return "CELL_TOO_LONG"
 			}
 			line[i] = s
