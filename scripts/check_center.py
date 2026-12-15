@@ -281,6 +281,21 @@ def check_navigation(main, controls):
         assert ctypes.windll.user32.GetGUIThreadInfo(thread, ctypes.byref(info))
         return info.focus
 
+    def focused_control(previous=None):
+        # Focus may briefly be unset while Windows transfers it between children.
+        def ready():
+            h = focus()
+            return h if h in controls and h != previous else None
+
+        try:
+            return wait_for(ready)
+        except RuntimeError as exc:
+            raise AssertionError(
+                f"Tab transfer failed: exit={proc.poll()}, active={info.active == main}, "
+                f"focus={info.focus}, previous={previous}, foreground={gui.GetForegroundWindow() == main}, "
+                f"windows={[gui.GetClassName(h) for h in windows()]}"
+            ) from exc
+
     viewport = next(h for h in controls if "ScrollView" in gui.GetClassName(h))
     expected = {
         h
@@ -326,13 +341,11 @@ def check_navigation(main, controls):
         assert not gui.GetWindowLong(viewport, win32con.GWL_STYLE) & win32con.WS_HSCROLL
         seen = set()
         for _ in range(len(expected) + 3):
-            current = focus()
-            assert current in controls, (current, expected)
+            current = focused_control()
             gui.PostMessage(current, win32con.WM_KEYDOWN, win32con.VK_TAB, 1)
-            wait_for(lambda: focus() != current)
+            focused_control(current)
             time.sleep(0.05)
-            now = focus()
-            assert now in controls
+            now = focused_control(current)
             seen.add(now)
             x, y = gui.ClientToScreen(viewport, (0, 0))
             _, _, w, h = gui.GetClientRect(viewport)
@@ -547,6 +560,9 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         export_marker.write_text(str(missing), encoding="utf8")
 
         def preview_report(answer):
+            # BM_CLICK sends mouse messages. Keep successive presses of the
+            # same button outside the system double-click interval.
+            time.sleep(ctypes.windll.user32.GetDoubleClickTime() / 1000 + 0.05)
             click("诊断包")
             modal = wait_for(
                 lambda: next(
@@ -592,6 +608,13 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             report = wait_for(
                 lambda: next(
                     (p for p in reports.glob("*.zip") if p not in previous), None
+                )
+            )
+            wait_for(
+                lambda: any(
+                    str(report) in edit_text(h)
+                    for h in controls
+                    if gui.GetClassName(h).lower() == "edit"
                 )
             )
             with zipfile.ZipFile(report) as archive:
