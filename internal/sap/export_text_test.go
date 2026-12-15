@@ -132,7 +132,9 @@ func checkWithOpenpyxl(t *testing.T, path string, expected any) {
 	cmd := exec.Command("python", filepath.Join("..", "..", "scripts", "check_export.py"), path)
 	cmd.Stdin = strings.NewReader(string(data))
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("openpyxl: %v %.1000s", err, out)
+		t.Fatalf("independent workbook check: %v %.1500s", err, out)
+	} else if len(out) > 0 {
+		t.Logf("%s", out)
 	}
 }
 

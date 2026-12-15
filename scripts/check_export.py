@@ -1,6 +1,7 @@
 """Independent readback of simulated Go export tests (SAP_TEST_OPENPYXL=1)."""
 
 import json
+import os
 import sys
 
 from openpyxl import load_workbook
@@ -14,6 +15,42 @@ def check(sheet, first, values):
             raise ValueError(f"{sheet.title}!A{index} text or type mismatch")
     if next(rows, None) is not None:
         raise ValueError(f"{sheet.title} has extra rows")
+
+
+def check_excel(path, expected):
+    from win32com.client import DispatchEx
+
+    app = DispatchEx("Excel.Application")
+    try:
+        app.DisplayAlerts = False
+        app.EnableEvents = False
+        app.AutomationSecurity = 3
+        book = app.Workbooks.Open(os.path.abspath(path), UpdateLinks=0, ReadOnly=True,
+                                  AddToMru=False, CorruptLoad=0)
+        try:
+            if not book.ReadOnly:
+                raise ValueError("expected normal read-only open")
+            if isinstance(expected, int):
+                checks = [(1, "XFD1", "COL16384"), (1, "XFD2", "000000")]
+            elif isinstance(expected, dict):
+                checks = [(1, "A1048575", expected["1048573"]),
+                          (1, "A1048576", expected["1048574"]),
+                          (2, "A1", "MATNR"), (2, "A2", expected["1048575"]),
+                          (2, "A3", expected["1048576"])]
+            else:
+                checks = [(1, f"A{i}", v) for i, v in enumerate(expected, 2)]
+            for index, address, value in checks:
+                cell = book.Worksheets(index).Range(address)
+                actual = cell.Value2
+                if cell.HasFormula or (actual != value and not (actual is None and value == "")):
+                    raise ValueError(f"Excel Sheet{index}!{address} value or formula mismatch")
+                if len(value) <= 32 and cell.Text != value:
+                    raise ValueError(f"Excel Sheet{index}!{address} display text mismatch")
+            print(f"{app.Name} {app.Version} build {app.Build} checked {len(checks)} cells")
+        finally:
+            book.Close(SaveChanges=False)
+    finally:
+        app.Quit()
 
 
 def main():
@@ -39,6 +76,8 @@ def main():
             check(book["Sheet1"], 2, expected)
     finally:
         book.close()
+    if os.getenv("SAP_TEST_DESKTOP_EXCEL") == "1":
+        check_excel(sys.argv[1], expected)
 
 
 if __name__ == "__main__":
