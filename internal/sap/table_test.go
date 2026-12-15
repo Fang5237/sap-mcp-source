@@ -38,7 +38,7 @@ func collectionOf(items ...any) node {
 type fixture struct {
 	formula                                       bool
 	rows, height, top, generation, scrolls, reads int
-	classic, blocked                              bool
+	classic, blocked, ignoreRestore               bool
 	bad                                           int
 }
 
@@ -54,7 +54,7 @@ func (f *fixture) session() node {
 	})
 }
 func (f *fixture) move(row int) {
-	if f.blocked {
+	if f.blocked || (f.ignoreRestore && row == 0 && f.scrolls > 0) {
 		return
 	}
 	f.top = max(0, min(row, f.rows-f.height))

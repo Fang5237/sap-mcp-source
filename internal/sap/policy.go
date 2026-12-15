@@ -176,7 +176,7 @@ func publicResult(r Result) Result {
 			if cols, ok := v.([]string); ok {
 				out[k] = cols
 			}
-		case "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "next_offset", "scan_incomplete", "match_kind", "range_role", "required", "truncated", "popup", "ready", "job_id", "state", "rows", "file_name", "count":
+		case "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "next_offset", "scan_incomplete", "match_kind", "range_role", "required", "truncated", "popup", "ready", "job_id", "state", "rows", "failure_code", "file_name", "count":
 			switch v.(type) {
 			case string, bool, int, int32, int64, uint32, float64, nil:
 				out[k] = v

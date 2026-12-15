@@ -17,7 +17,7 @@ func extensions() []Spec {
 		tool("wait_ready", "等待当前会话就绪", true, false, nil),
 		tool("get_table_summary", "查看表格行数和技术列名", true, false, Result{"table_id": str("表格路径")}, "table_id"),
 		tool("export_excel", "确认后在本机导出表格，轮询进度，不向 AI 返回单元格", false, false, Result{"table_id": str("表格路径"), "columns": Result{"type": "array", "items": str("列名")}, "start_row": property("integer", "首行，从0开始"), "max_rows": property("integer", "最多行数，默认全部")}, "table_id"),
-		tool("get_export_status", "查看本次导出进度", true, false, job, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
+		tool("get_export_status", "查看本次导出进度，仅 completed 且含 file_name 表示成功，failed 时查看 failure_code", true, false, job, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
 		tool("list_query_templates", "列出内置查询模板", true, false, nil), tool("run_query_template", "本机整组确认后执行已验证的查询步骤", false, false, Result{"template_id": str("模板编号")}, "template_id"),
 	}
 }

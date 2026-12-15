@@ -249,7 +249,12 @@ func readTable(s node, a args) (Result, error) {
 	moved := false
 	defer func() {
 		if moved {
-			if err := t.scroll(original); err != nil {
+			err := t.scroll(original)
+			restored := -1
+			if err == nil {
+				restored, err = t.position()
+			}
+			if err != nil || restored != original {
 				r["restore_warning"] = "原滚动位置未能恢复。"
 			}
 		}

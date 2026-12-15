@@ -3,6 +3,7 @@ package sap
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"github.com/xuri/excelize/v2"
 	"io"
 	"os"
@@ -130,5 +131,96 @@ func TestPublishCollision(t *testing.T) {
 		if err != nil || string(b) != want {
 			t.Fatal(err, string(b))
 		}
+	}
+}
+
+type brokenExportZip struct{ *zip.Writer }
+
+func (brokenExportZip) Create(string) (io.Writer, error) {
+	return nil, errors.New("private-write-error")
+}
+
+func TestExportFailureStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		setup      func(*exportJob, *fixture)
+	}{
+		{"restore-grid", "RESTORE_FAILED", func(_ *exportJob, g *fixture) { g.ignoreRestore = true }},
+		{"restore-classic", "RESTORE_FAILED", func(_ *exportJob, g *fixture) { g.ignoreRestore = true }},
+		{"blocked", "SCROLL_FAILED", func(_ *exportJob, g *fixture) { g.blocked = true }},
+		{"partial", "PARTIAL_READ", func(_ *exportJob, g *fixture) { g.bad = 11 }},
+		{"changed", "TABLE_CHANGED", func(_ *exportJob, g *fixture) { g.rows++ }},
+		{"screen", "EXPORT_SCREEN", func(j *exportJob, _ *fixture) { j.screen = "different" }},
+		{"write", "EXPORT_WRITE", func(j *exportJob, _ *fixture) {
+			j.book.SetZipWriter(func(w io.Writer) excelize.ZipWriter { return brokenExportZip{zip.NewWriter(w)} })
+		}},
+		{"publish", "EXPORT_PUBLISH", func(j *exportJob, _ *fixture) { j.id = "invalid*name" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LOCALAPPDATA", t.TempDir())
+			dir := t.TempDir()
+			if err := os.MkdirAll(Home(), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(Home(), "export-dir"), []byte(dir), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c, g := tableController(t)
+			g.classic = tc.name == "restore-classic"
+			c.confirm = func(string) bool { return true }
+			args, _ := json.Marshal(Result{"table_id": "grid"})
+			if r := c.secure(Request{"sap_export_excel", args}); r["state"] != "running" {
+				t.Fatal(r)
+			}
+			tc.setup(c.job, g)
+			c.advance()
+			c.advance()
+			if tc.name == "partial" && g.top != 0 {
+				t.Fatal("failed read did not restore position")
+			}
+			if strings.HasPrefix(tc.name, "restore-") && g.top == 0 {
+				t.Fatal("restore fault not exercised")
+			}
+			args, _ = json.Marshal(Result{"job_id": c.job.id})
+			for _, tool := range []string{"sap_get_export_status", "sap_cancel_export"} {
+				r := c.secure(Request{tool, args})
+				b, _ := json.Marshal(r)
+				if r["ok"] != true || r["state"] != "failed" || r["failure_code"] != tc.code || r["file_name"] != nil || strings.Contains(string(b), "private") || r["data"] != nil {
+					t.Fatal(r)
+				}
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+				t.Fatal(files, err)
+			}
+			logs, err := filepath.Glob(filepath.Join(Home(), "audit", "*.jsonl"))
+			if err != nil || len(logs) == 0 {
+				t.Fatal("missing audit", err)
+			}
+			failures := 0
+			for _, path := range logs {
+				content, err := os.ReadFile(path)
+				if err != nil || strings.Contains(string(content), "private-write-error") {
+					t.Fatal("audit read or privacy", err)
+				}
+				for _, line := range strings.Split(strings.TrimSpace(string(content)), "\n") {
+					var event auditEvent
+					if err := json.Unmarshal([]byte(line), &event); err != nil {
+						t.Fatal(err)
+					}
+					if event.Tool == "export_failed" {
+						failures++
+						if event.OK || event.Code != tc.code || event.Rows != c.job.rows {
+							t.Fatal(event)
+						}
+					}
+				}
+			}
+			if failures != 1 {
+				t.Fatal("terminal audit count", failures)
+			}
+			if c.job.book != nil || c.job.stream != nil {
+				t.Fatal("workbook retained")
+			}
+		})
 	}
 }

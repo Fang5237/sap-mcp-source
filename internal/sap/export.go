@@ -19,7 +19,7 @@ type exportJob struct {
 	started                time.Time
 	session                string
 	metadata               []Result
-	filename               string
+	filename, failureCode  string
 	id, state, dir, screen string
 	args                   args
 	total, limit, rows     int
@@ -37,7 +37,7 @@ func (j *exportJob) close(state string) {
 		j.book = nil
 		j.stream = nil
 	}
-	recordAudit(auditEvent{Tool: "export_" + state, OK: state == "completed", Rows: j.rows, Session: j.session, Duration: time.Since(j.started).Milliseconds()})
+	recordAudit(auditEvent{Tool: "export_" + state, Code: j.failureCode, OK: state == "completed", Rows: j.rows, Session: j.session, Duration: time.Since(j.started).Milliseconds()})
 }
 func (c *controller) jobStatus(id string, cancel bool) Result {
 	j := c.job
@@ -50,6 +50,9 @@ func (c *controller) jobStatus(id string, cancel bool) Result {
 	r := Result{"job_id": id, "state": j.state, "rows": j.rows, "total_rows": j.limit}
 	if j.state == "completed" {
 		r["file_name"] = j.filename
+	}
+	if j.state == "failed" {
+		r["failure_code"] = j.failureCode
 	}
 	return Success(r)
 }
@@ -89,6 +92,7 @@ func (c *controller) startExport(a args) Result {
 	c.job = j
 	j.metadata = r["column_info"].([]Result)
 	if !j.newSheet() {
+		j.failureCode = "EXPORT_SHEET"
 		j.close("failed")
 		return Failure("EXPORT_FAILED", "创建失败")
 	}
@@ -157,72 +161,109 @@ func (c *controller) advance() {
 	if j == nil || j.state != "running" {
 		return
 	}
-	if !c.page(j) {
+	if code := c.page(j); code != "" {
+		j.failureCode = code
 		j.close("failed")
 	}
 }
-func (c *controller) page(j *exportJob) bool {
+
+// Return only fixed codes. Never forward COM messages, cell contents or paths.
+func (c *controller) page(j *exportJob) string {
 	fp, e := c.fingerprint()
 	if e != nil || fp != j.screen {
-		return false
+		return "EXPORT_SCREEN"
 	}
 	a := j.args
 	a.integers["max_rows"] = min(128, j.limit-j.rows)
 	r, e := readTable(c.binding.sess, a)
-	if e != nil || r["total_rows"] != j.total || !reflect.DeepEqual(r["column_info"], j.metadata) || r["restore_warning"] != nil || r["cell_error_count"] != nil && r["cell_error_count"] != 0 || !slices.Equal(r["columns"].([]string), a.columns) {
-		return false
+	if r["restore_warning"] != nil {
+		return "RESTORE_FAILED"
+	}
+	if e != nil {
+		switch code, _ := failure(e)["code"].(string); code {
+		case "SESSION_LOST", "SAP_BUSY", "TABLE_CHANGED", "SCROLL_FAILED", "PARTIAL_READ", "ROW_TOO_WIDE", "TABLE_HIDDEN":
+			return code
+		}
+		return "EXPORT_READ"
+	}
+	if r["total_rows"] != j.total || !reflect.DeepEqual(r["column_info"], j.metadata) || !slices.Equal(r["columns"].([]string), a.columns) {
+		return "TABLE_CHANGED"
+	}
+	if r["cell_error_count"] != nil && r["cell_error_count"] != 0 {
+		return "PARTIAL_READ"
 	}
 	data := r["data"].([]Result)
 	if len(data) == 0 && j.limit > 0 {
-		return false
+		return "EXPORT_INCOMPLETE"
 	}
 	for _, row := range data {
 		if row["_absolute_row_index"] != a.i("start_row") {
-			return false
+			return "TABLE_CHANGED"
 		}
 		line := make([]any, len(a.columns))
 		for i, k := range a.columns {
 			v := row[k]
 			if v == nil {
-				return false
+				return "PARTIAL_READ"
 			}
 			s := fmt.Sprint(v)
 			if len([]rune(s)) > 32767 {
-				return false
+				return "CELL_TOO_LONG"
 			}
 			line[i] = s
 		}
 		if j.rows > 0 && j.rows%sheetRows == 0 && !j.newSheet() {
-			return false
+			return "EXPORT_SHEET"
 		}
 		if j.stream.SetRow(fmt.Sprintf("A%d", j.rows%sheetRows+2), line) != nil {
-			return false
+			return "EXPORT_WRITE"
 		}
 		j.rows++
 		a.integers["start_row"]++
 	}
 	if j.rows < j.limit {
-		return true
+		return ""
 	}
 	fp, e = c.fingerprint()
-	if e != nil || fp != j.screen || j.stream.Flush() != nil {
-		return false
+	if e != nil || fp != j.screen {
+		return "EXPORT_SCREEN"
 	}
-	if !LocalDirectory(j.dir) {
-		return false
+	if j.rows != j.limit {
+		return "EXPORT_INCOMPLETE"
 	}
-	f, e := os.CreateTemp(j.dir, ".sap-*.partial")
-	if e != nil {
-		return false
+	if j.stream.Flush() != nil {
+		return "EXPORT_WRITE"
 	}
-	defer os.Remove(f.Name())
-	e = j.book.Write(f)
-	if f.Close() != nil || e != nil {
-		return false
-	}
-	if !LocalDirectory(j.dir) || !j.publish(f.Name()) {
-		return false
+	if code := j.save(); code != "" {
+		return code
 	}
 	j.close("completed")
-	return true
+	return ""
+}
+
+func (j *exportJob) save() string {
+	if !LocalDirectory(j.dir) {
+		return "EXPORT_DIR"
+	}
+	f, err := os.CreateTemp(j.dir, ".sap-*.partial")
+	if err != nil {
+		return "EXPORT_CREATE"
+	}
+	published := false
+	defer func() {
+		if !published {
+			_ = os.Remove(f.Name())
+		}
+	}()
+	if err = j.book.Write(f); err == nil {
+		err = f.Sync()
+	}
+	if f.Close() != nil || err != nil {
+		return "EXPORT_WRITE"
+	}
+	if !LocalDirectory(j.dir) || !j.publish(f.Name()) {
+		return "EXPORT_PUBLISH"
+	}
+	published = true
+	return ""
 }
