@@ -64,10 +64,14 @@ func (c *controller) startExport(a args) Result {
 	if e != nil {
 		return failure(e)
 	}
-	if d := c.authorize("sap_export_excel", fmt.Sprintf("仅导出至本机 %q，表格 %q，从第 %d 行开始（从 0 计），共 %d 行，列 %q。请确认目录未共享。", dir, a.s("table_id"), a.i("start_row"), limit, cols)); d != nil {
+	selection := fmt.Sprintf("%q", cols)
+	if len(a.columns) == 0 {
+		selection = fmt.Sprintf("全部 %d 列", len(cols))
+	}
+	if d := c.authorize("sap_export_excel", fmt.Sprintf("仅导出至本机 %q，表格 %q，从第 %d 行开始（从 0 计），共 %d 行，列 %s。请确认目录未共享。", dir, a.s("table_id"), a.i("start_row"), limit, selection)); d != nil {
 		return d
 	}
-	if os.MkdirAll(dir, 0700) != nil {
+	if ExportDir() != dir || os.MkdirAll(dir, 0700) != nil || !LocalDirectory(dir) {
 		return Failure("EXPORT_DIR", "目录不可用")
 	}
 	a.columnsOnly = false
@@ -135,6 +139,9 @@ func (c *controller) page(j *exportJob) bool {
 	}
 	fp, e = c.fingerprint()
 	if e != nil || fp != j.screen || j.stream.Flush() != nil {
+		return false
+	}
+	if !LocalDirectory(j.dir) {
 		return false
 	}
 	f, e := os.CreateTemp(j.dir, ".sap-*.partial")

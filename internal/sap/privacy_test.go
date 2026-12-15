@@ -45,6 +45,16 @@ func TestTableConsent(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+func TestModeChangedDuringConfirmation(t *testing.T) {
+	c, _ := tableController(t)
+	c.binding.owned = true
+	locked := false
+	c.readonly = func() bool { return locked }
+	c.confirm = func(string) bool { locked = true; return true }
+	if r := c.secure(Request{"sap_disconnect", nil}); r["code"] != "READ_ONLY" || c.binding == nil {
+		t.Fatal(r)
+	}
+}
 func TestPrivateOutput(t *testing.T) {
 	b, _ := json.Marshal(publicResult(Result{"error": "private", "connections": []Result{{"description": "private", "sessions": []Result{{"user": "private", "unknown": "private"}}}}, "column_info": []Result{{"title": "private"}}, "instances": []process{{Title: "private"}}, "data": []Result{{"value": "private"}}}))
 	if strings.Contains(string(b), "private") {

@@ -78,7 +78,7 @@ func (c *controller) fingerprint() (string, error) {
 	return fmt.Sprintf("系统 %q  客户端 %q  会话 %q  窗口 %q\n事务 %q  程序 %q  屏幕 %v  %v\n标题 %q", b.id.system, b.id.client, b.id.id, b.id.window, r["transaction"], r["program"], r["screen_number"], r["active_window"], fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(r["title"]))))), nil
 }
 func (c *controller) authorize(name, body string) Result {
-	if !Allowed(name, c.locked()) {
+	if !Allowed(name, c.locked()) || name == "sap_disconnect" && c.locked() {
 		return blocked()
 	}
 	var before string
@@ -93,7 +93,7 @@ func (c *controller) authorize(name, body string) Result {
 	if !c.ask(visible + "\n\n" + body) {
 		return denied()
 	}
-	if !Allowed(name, c.locked()) {
+	if !Allowed(name, c.locked()) || name == "sap_disconnect" && c.locked() {
 		return blocked()
 	}
 	if name != "sap_connect" {

@@ -30,6 +30,9 @@ func TestSettings(t *testing.T) {
 	if e := SetReadOnly(false); e != nil || sap.ReadOnly() {
 		t.Fatal(e)
 	}
+	if sap.LocalDirectory("//server/share") || sap.LocalDirectory("relative") || !sap.LocalDirectory(filepath.Join(dir, "new", "nested")) {
+		t.Fatal("local directory policy")
+	}
 	if SetExportDir("relative") == nil || SetExportDir(dir) != nil || sap.ExportDir() != dir {
 		t.Fatal("directory")
 	}

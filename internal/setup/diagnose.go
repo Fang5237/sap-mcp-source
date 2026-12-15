@@ -144,7 +144,7 @@ func SetReadOnly(on bool) error {
 	return e
 }
 func SetExportDir(p string) error {
-	if !filepath.IsAbs(sap.Home()) || !filepath.IsAbs(p) || strings.HasPrefix(p, "\\") {
+	if !filepath.IsAbs(sap.Home()) || !sap.LocalDirectory(p) {
 		return os.ErrInvalid
 	}
 	f, e := os.CreateTemp(p, ".check-*")
