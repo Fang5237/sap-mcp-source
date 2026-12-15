@@ -3,7 +3,10 @@ $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $utf8=[Text.UTF8Encoding]::new($false)
 $files=@('管理中心.exe','安装程序.exe','bin/windows-386/sap-gui-stable.exe','bin/windows-amd64/sap-gui-stable.exe')
-foreach($doc in Get-ChildItem (Join-Path $root 'docs') -File | Where-Object { $_.Extension -in '.txt','.html','.png' }){
+$docNames=[string[]](Get-ChildItem (Join-Path $root 'docs') -File | Where-Object { $_.Extension -in '.txt','.html','.png' } | Select-Object -ExpandProperty Name)
+[Array]::Sort($docNames,[StringComparer]::Ordinal)
+foreach($docName in $docNames){
+    $doc=Get-Item -LiteralPath (Join-Path $root "docs/$docName")
     Copy-Item -LiteralPath $doc.FullName -Destination $Release -Force
     $files+=$doc.Name
 }
@@ -27,13 +30,24 @@ $files+='SHA256SUMS.txt'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=$Release+'.zip'
 $temp=$zip+'.'+[guid]::NewGuid().ToString('N')
-$archive=[IO.Compression.ZipFile]::Open($temp,[IO.Compression.ZipArchiveMode]::Create)
 try {
-    foreach($name in $files){
-        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $Release $name),$name) | Out-Null
-    }
-} finally {$archive.Dispose()}
-Move-Item -LiteralPath $temp -Destination $zip -Force
+    $archive=[IO.Compression.ZipFile]::Open($temp,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach($name in $files){
+            $entry=$archive.CreateEntry($name)
+            # ZIP metadata must not depend on local build time or checkout timestamps.
+            $entry.LastWriteTime=[DateTimeOffset]::new(1980,1,1,0,0,0,[TimeSpan]::Zero)
+            $inputFile=[IO.File]::OpenRead((Join-Path $Release $name))
+            try {
+                $outputFile=$entry.Open()
+                try { $inputFile.CopyTo($outputFile) } finally { $outputFile.Dispose() }
+            } finally { $inputFile.Dispose() }
+        }
+    } finally {$archive.Dispose()}
+    Move-Item -LiteralPath $temp -Destination $zip -Force
+} finally {
+    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }
+}
 $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText($zip+'.sha256',$hash+'  '+[IO.Path]::GetFileName($zip),$utf8)
 Write-Output "ZIP SHA256 $hash"

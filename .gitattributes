@@ -1,0 +1,8 @@
+# Keep Go build inputs and packaged documentation independent of core.autocrlf.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+*.manifest text eol=lf
+docs/*.html text eol=crlf
+docs/*.txt text eol=crlf
+docs/*.png binary
