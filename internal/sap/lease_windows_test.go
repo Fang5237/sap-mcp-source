@@ -7,7 +7,12 @@ import (
 )
 
 func TestSimultaneousWindowClaims(t *testing.T) {
-	key := fmt.Sprintf("test.%d", os.Getpid())
+	for round := 0; round < 100; round++ {
+		checkWindowClaims(t, fmt.Sprintf("test.%d", os.Getpid()), round)
+	}
+}
+func checkWindowClaims(t *testing.T, key string, round int) {
+	t.Helper()
 	const n = 32
 	start := make(chan struct{})
 	results := make(chan *lease, n)
@@ -22,7 +27,7 @@ func TestSimultaneousWindowClaims(t *testing.T) {
 		}
 	}
 	if len(owners) != 1 || !taken(key) {
-		t.Error("unexpected number of leases", len(owners))
+		t.Error("unexpected number of leases", len(owners), "round", round)
 	}
 	for _, l := range owners {
 		l.close()
