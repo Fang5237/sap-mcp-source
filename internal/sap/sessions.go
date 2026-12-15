@@ -10,6 +10,7 @@ import (
 )
 
 type controller struct {
+	job      *exportJob
 	binding  *binding
 	confirm  func(string) bool
 	readonly func() bool

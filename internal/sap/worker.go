@@ -19,6 +19,7 @@ func Worker(input io.Reader, output io.Writer) error {
 	defer ole.CoUninitialize()
 	c := newController()
 	defer c.drop()
+	defer func() { c.job.close("cancelled") }()
 	requests := make(chan Request)
 	done := make(chan struct{})
 	defer close(done)
@@ -44,11 +45,18 @@ func Worker(input io.Reader, output io.Writer) error {
 		select {
 		case <-ticker.C:
 			pump()
+			c.advance()
 		case req, ok := <-requests:
 			if !ok {
 				return nil
 			}
 			response := c.secure(req)
+			for _, spec := range Tools() {
+				if spec.Name == req.Name {
+					audit(req.Name, response)
+					break
+				}
+			}
 			if e := enc.Encode(response); e != nil {
 				return e
 			}

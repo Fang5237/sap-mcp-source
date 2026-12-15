@@ -198,6 +198,14 @@ func (c *controller) guarded(req Request) Result {
 	if !Allowed(n, c.locked()) {
 		return blocked()
 	}
+	if c.job != nil && c.job.state == "running" && n != "sap_get_export_status" && n != "sap_cancel_export" {
+		return Failure("EXPORT_BUSY", "请等待导出完成")
+	}
+	for _, spec := range extensions() {
+		if spec.Name == n {
+			return c.extension(n, a)
+		}
+	}
 	switch n {
 	case "sap_disconnect":
 		if c.binding == nil || !c.binding.owned {
@@ -277,7 +285,7 @@ func VisibleTools() []Spec {
 	return out
 }
 func Tools() []Spec {
-	specs := legacyTools()
+	specs := append(legacyTools(), extensions()...)
 	for i := range specs {
 		s := &specs[i]
 		if s.Name == "sap_read_table" || s.Name == "sap_read_field" {

@@ -123,6 +123,9 @@ func object(b []byte, fn func(string, json.RawMessage) error) error {
 }
 func parse(req Request) (args, error) {
 	a := args{strings: map[string]string{"window": "wnd[0]"}, integers: map[string]int{"max_rows": 1000}, selected: true}
+	if req.Name == "sap_export_excel" {
+		a.integers["max_rows"] = 2147483647
+	}
 	var spec Spec
 	for _, s := range Tools() {
 		if req.Name == s.Name {
