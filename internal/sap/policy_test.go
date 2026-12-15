@@ -59,3 +59,78 @@ func TestConsentAndPrivacy(t *testing.T) {
 		t.Fatal("single-use consent")
 	}
 }
+
+func TestLocalButtonConsent(t *testing.T) {
+	f := fixtureSAP(t)
+	f.c.readonly = func() bool { return false }
+	if r := f.run("connect_existing", "{}"); r["ok"] != true {
+		t.Fatal(r)
+	}
+	click := func() Result { return f.c.secure(Request{"sap_press_button", json.RawMessage(`{"button_id":"B"}`)}) }
+	for _, label := range []string{"保存", "提交", "过账"} {
+		f.values["button.Text"] = label + "-local-only"
+		f.values["button.Tooltip"] = "private-tip"
+		asked := 0
+		f.c.confirm = func(body string) bool {
+			asked++
+			if !strings.Contains(body, label+"-local-only") || !strings.Contains(body, "private-tip") {
+				t.Fatal(body)
+			}
+			return asked == 1
+		}
+		f.log = nil
+		for i := 0; i < 2; i++ {
+			r := click()
+			if i == 0 && r["ok"] != true || i == 1 && r["code"] != "CONSENT_DENIED" || strings.Contains(fmt.Sprint(r), "local-only") || strings.Contains(fmt.Sprint(r), "private-tip") {
+				t.Fatal(r)
+			}
+		}
+		if asked != 2 || strings.Join(f.log, ",") != "B/Press" {
+			t.Fatal(asked, f.log)
+		}
+	}
+	for _, key := range []string{"Text", "Tooltip", "Id", "Type"} {
+		f.log = nil
+		f.c.confirm = func(string) bool { f.values["button."+key] = "changed"; return true }
+		if r := click(); r["code"] != "SCREEN_CHANGED" || len(f.log) != 0 {
+			t.Fatal(key, r, f.log)
+		}
+		delete(f.values, "button."+key)
+	}
+	f.c.confirm = func(body string) bool {
+		if !strings.Contains(body, "无法读取按钮文字") {
+			t.Fatal(body)
+		}
+		return false
+	}
+	if r := click(); r["code"] != "CONSENT_DENIED" {
+		t.Fatal(r)
+	}
+	f.c.confirm = func(string) bool { t.Fatal("unexpected consent"); return true }
+	f.values["button.Type"] = "GuiPasswordField"
+	if r := click(); r["code"] != "INVALID_ARGUMENT" || len(f.log) > 0 {
+		t.Fatal(r, f.log)
+	}
+}
+
+func TestSaveKeyConsent(t *testing.T) {
+	f := fixtureSAP(t)
+	f.c.readonly = func() bool { return false }
+	if r := f.run("connect_existing", "{}"); r["ok"] != true {
+		t.Fatal(r)
+	}
+	calls := 0
+	f.c.confirm = func(body string) bool {
+		calls++
+		if !strings.Contains(body, "VKey 11，通常为保存") {
+			t.Fatal(body)
+		}
+		return calls == 1
+	}
+	for i, k := range []string{"SAVE", "Ctrl+S", "CTRL_S", "F11", "011", "11"} {
+		r := f.c.secure(Request{"sap_send_key", json.RawMessage(fmt.Sprintf(`{"key":%q}`, k))})
+		if i == 0 && r["ok"] != true || i > 0 && r["code"] != "CONSENT_DENIED" || calls != i+1 || len(f.log) != 1 {
+			t.Fatal(k, r, calls, f.log)
+		}
+	}
+}

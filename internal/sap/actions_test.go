@@ -86,6 +86,17 @@ func (f *fakeSAP) invoke(m int16, k string, args ...any) (any, error) {
 			return mockProps(Result{"MessageType": "S", "Text": "正常", "MessageId": "01", "MessageNumber": "32"}), nil
 		}
 		return fake(func(mode int16, key string, params ...any) (any, error) {
+			if id == "B" && mode == get {
+				if v, ok := f.values["button."+key]; ok {
+					return v, nil
+				}
+				switch key {
+				case "Type":
+					return "GuiButton", nil
+				case "Id":
+					return "wnd[0]/B", nil
+				}
+			}
 			if key == "Type" {
 				if id == "password" {
 					return "GuiPasswordField", nil
@@ -168,7 +179,7 @@ func TestBindingAndActions(t *testing.T) {
 	if r := f.run("select_checkbox", "{\"checkbox_id\":\"id\",\"selected\":false}"); r["selected"] != false || f.values["id"] != false {
 		t.Fatal(r)
 	}
-	if r := f.run("press_button", "{\"button_id\":\"btn\"}"); r["ok"] != true {
+	if r := f.run("press_button", "{\"button_id\":\"btn\"}"); r["code"] != "CONSENT_DENIED" {
 		t.Fatal(r)
 	}
 	if r := f.run("execute_transaction", "{\"tcode\":\"/nMM03\"}"); r["ok"] != true || f.log[len(f.log)-1] != "MM03" {
@@ -217,7 +228,9 @@ func TestOrderedBatchAndNoWriteReplay(t *testing.T) {
 	if r = f.run("execute_transaction", "{\"tcode\":\"ZZZ\"}"); r["ok"] != false || len(f.log) != 3 {
 		t.Fatal("transaction replayed")
 	}
-	if r = f.run("press_button", "{\"button_id\":\"B\"}"); r["ok"] != false || len(f.log) != 4 {
+	f.c.readonly = func() bool { return false }
+	f.c.confirm = func(string) bool { return true }
+	if r = f.c.secure(Request{"sap_press_button", json.RawMessage(`{"button_id":"B"}`)}); r["ok"] != false || len(f.log) != 4 {
 		t.Fatal("button replayed")
 	}
 }

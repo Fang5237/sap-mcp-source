@@ -245,11 +245,20 @@ func (c *controller) run(name string, a args) (Result, error) {
 		}
 		return Result{"set": done}, nil
 	case "sap_press_button":
+		if a.button == nil {
+			return nil, fail("CONSENT_DENIED", "缺少本次按钮确认，已停止点击。")
+		}
 		btn, e := find(s, a.s("button_id"))
 		if e != nil {
 			return nil, e
 		}
 		defer btn.release()
+		if current, err := inspectButton(btn); err != nil || current != *a.button {
+			return nil, fail("SCREEN_CHANGED", "按钮已变化或无法核实，已停止点击。请重新核对 SAP 画面。")
+		}
+		if c.locked() {
+			return nil, fail("READ_ONLY", "已切换到只读模式，未点击按钮。")
+		}
 		if e = do(btn, call, "Press"); e != nil {
 			return nil, e
 		}
@@ -275,7 +284,10 @@ func (c *controller) execute(req Request) Result {
 	if e != nil {
 		return failure(e)
 	}
-	out, e := c.run(req.Name, a)
+	return c.executeParsed(req.Name, a)
+}
+func (c *controller) executeParsed(name string, a args) Result {
+	out, e := c.run(name, a)
 	if e != nil {
 		if disconnected(e) {
 			c.drop()

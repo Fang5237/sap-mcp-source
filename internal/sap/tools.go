@@ -85,6 +85,7 @@ func fail(code, msg string) error { return &fault{code, msg} }
 func invalid(msg string) error    { return fail("INVALID_ARGUMENT", msg) }
 
 type args struct {
+	button                         *buttonSnapshot // Local only, never populated from MCP arguments.
 	strings                        map[string]string
 	integers                       map[string]int
 	fields                         []field

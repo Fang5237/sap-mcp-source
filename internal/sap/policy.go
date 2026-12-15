@@ -124,6 +124,20 @@ func localValue(id, v string) string {
 	}
 	return fmt.Sprintf("%q", v)
 }
+
+type buttonSnapshot struct{ id, label, tooltip string }
+
+func inspectButton(btn node) (buttonSnapshot, error) {
+	if text(btn, "Type") != "GuiButton" {
+		return buttonSnapshot{}, fail("INVALID_ARGUMENT", "无法核实目标为 SAP 按钮。请检查按钮路径。")
+	}
+	id := text(btn, "Id")
+	if id == "" {
+		return buttonSnapshot{}, fail("SCREEN_CHANGED", "无法核实按钮标识，已停止点击。")
+	}
+	return buttonSnapshot{id, text(btn, "Text"), text(btn, "Tooltip")}, nil
+}
+
 func actionText(n string, a args) string {
 	switch n {
 	case "sap_connect":
@@ -137,8 +151,20 @@ func actionText(n string, a args) string {
 	case "sap_select_checkbox":
 		return fmt.Sprintf("更改复选框 %q，选中 = %t", a.s("checkbox_id"), a.selected)
 	case "sap_press_button":
-		return fmt.Sprintf("点击按钮 %q，可能保存、提交或过账，请核对 SAP 画面。", a.s("button_id"))
+		description := "无法读取按钮文字，请在 SAP 中核对用途。"
+		if b := a.button; b != nil {
+			if strings.TrimSpace(b.label) != "" {
+				description = fmt.Sprintf("按钮文字 %q", b.label)
+			}
+			if strings.TrimSpace(b.tooltip) != "" && b.tooltip != b.label {
+				description += fmt.Sprintf("\n按钮提示 %q", b.tooltip)
+			}
+		}
+		return fmt.Sprintf("仅允许点击一次按钮 %q？\n%s\n可能保存、提交或过账。请核对 SAP 画面，不确定请选否。", a.s("button_id"), description)
 	case "sap_send_key":
+		if code, err := keyCode(a.s("key")); err == nil && code == 11 {
+			return fmt.Sprintf("仅允许本次按键？向 %q 发送 %q（VKey 11，通常为保存）。也可能提交或过账，请核对 SAP 画面和待保存内容。", a.s("window"), a.s("key"))
+		}
 		return fmt.Sprintf("向 %q 发送按键 %q，可能保存、提交或过账。", a.s("window"), a.s("key"))
 	}
 	return ""
@@ -221,6 +247,24 @@ func (c *controller) guarded(req Request) Result {
 		}
 	}
 	switch n {
+	case "sap_press_button":
+		if err := c.check(); err != nil {
+			return failure(err)
+		}
+		btn, err := find(c.binding.sess, a.s("button_id"))
+		if err != nil {
+			return failure(err)
+		}
+		before, err := inspectButton(btn)
+		btn.release()
+		if err != nil {
+			return failure(err)
+		}
+		a.button = &before
+	case "sap_send_key":
+		if _, err := keyCode(a.s("key")); err != nil {
+			return failure(err)
+		}
 	case "sap_disconnect":
 		if c.binding == nil || !c.binding.owned {
 			return c.execute(req)
@@ -286,7 +330,7 @@ func (c *controller) guarded(req Request) Result {
 			return d
 		}
 	}
-	return c.execute(req)
+	return c.executeParsed(n, a)
 }
 func VisibleTools() []Spec {
 	return ToolsForMode(ReadOnly())
