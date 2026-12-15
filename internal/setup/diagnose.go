@@ -110,7 +110,11 @@ func SystemSummary() string {
 	if v.BuildNumber >= 22000 {
 		desc = fmt.Sprintf("Windows 11 · %d", v.BuildNumber)
 	}
-	desc += fmt.Sprintf("    当前进程已提升权限 %t", windows.GetCurrentProcessToken().IsElevated())
+	if windows.GetCurrentProcessToken().IsElevated() {
+		desc += "    管理员权限"
+	} else {
+		desc += "    普通用户权限"
+	}
 	dir := sap.ExportDir()
 	if dir == "" || os.MkdirAll(dir, 0700) != nil {
 		return desc + "\r\n无法访问导出目录，请重新选择。"

@@ -109,13 +109,13 @@ func main() {
 	check := func(i int, title string) CheckBox {
 		return CheckBox{AssignTo: &boxes[i], Text: title, Checked: slices.Contains(detected, setup.Clients[i])}
 	}
-	err := (MainWindow{Visible: !smoke, AssignTo: &w, Title: "SAP 智能助手   ·   管理中心   " + sap.Version, MinSize: Size{Width: 690, Height: 535}, Size: Size{Width: 785, Height: 650}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 10}, Layout: VBox{Margins: Margins{Left: 22, Top: 16, Right: 22, Bottom: 18}, Spacing: 12}, Children: []Widget{
-		Label{Text: "SAP 智能助手", Font: Font{Family: "Microsoft YaHei UI", PointSize: 19, Bold: true}, TextColor: walk.RGB(16, 78, 106)},
+	err := (MainWindow{Visible: !smoke, AssignTo: &w, Title: "SAP 智能助手   ·   管理中心   " + sap.Version, MinSize: Size{Width: 690, Height: 560}, Size: Size{Width: 785, Height: 690}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 9}, Layout: VBox{Margins: Margins{Left: 22, Top: 12, Right: 22, Bottom: 12}, Spacing: 8}, Children: []Widget{
+		Label{Text: "SAP 智能助手", Font: Font{Family: "Microsoft YaHei UI", PointSize: 16, Bold: true}, TextColor: walk.RGB(16, 78, 106)},
 		Label{Text: "选择使用的客户端，确认 SAP GUI 位数后安装。安装完成后请重启客户端。"},
 		GroupBox{Title: "安装与维护", Layout: VBox{}, Children: []Widget{
-			Composite{Layout: HBox{}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: arches, CurrentIndex: idx}}},
-			Composite{Layout: HBox{}, Children: []Widget{PushButton{Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{Text: "卸载", OnClicked: action("uninstall", "卸载")}}}}},
-		Composite{Layout: HBox{}, Children: []Widget{Label{AssignTo: &mode, StretchFactor: 2}, PushButton{Text: "切换权限", OnClicked: func() {
+			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: arches, CurrentIndex: idx}}},
+			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{Text: "卸载", OnClicked: action("uninstall", "卸载")}}}}},
+		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{Label{AssignTo: &mode, StretchFactor: 2}, PushButton{Text: "切换权限", OnClicked: func() {
 			if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {
 				return
 			}
@@ -134,8 +134,8 @@ func main() {
 				refresh("导出位置已更新。")
 			}
 		}}}},
-		TextEdit{AssignTo: &status, ReadOnly: true, VScroll: true, StretchFactor: 2},
-		Composite{Layout: HBox{}, Children: []Widget{PushButton{Text: "本机自检", OnClicked: probe(false)}, PushButton{Text: "检查 SAP", OnClicked: probe(true)}, PushButton{Text: "导出目录", OnClicked: func() {
+		TextEdit{MinSize: Size{Height: 155}, AssignTo: &status, ReadOnly: true, VScroll: true, StretchFactor: 2},
+		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{Text: "本机自检", OnClicked: probe(false)}, PushButton{Text: "检查 SAP", OnClicked: probe(true)}, PushButton{Text: "导出目录", OnClicked: func() {
 			p := sap.ExportDir()
 			if os.MkdirAll(p, 0700) == nil {
 				open(p)
@@ -157,5 +157,6 @@ func main() {
 		w.Dispose()
 		return
 	}
+	w.SetSize(walk.Size{Width: 785, Height: 690})
 	w.Run()
 }
