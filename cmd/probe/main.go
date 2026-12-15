@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -56,6 +57,18 @@ func (p probe) call(name string, args sap.Result, expect string) (sap.Result, er
 	return r, nil
 }
 func run(exe string, live bool) error {
+	if !live {
+		dir, e := os.MkdirTemp("", "sap-probe-*")
+		if e != nil {
+			return e
+		}
+		defer os.RemoveAll(dir)
+		prev := os.Getenv("LOCALAPPDATA")
+		defer os.Setenv("LOCALAPPDATA", prev)
+		if e = os.Setenv("LOCALAPPDATA", dir); e != nil {
+			return e
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	start := func() (probe, error) {
@@ -94,6 +107,31 @@ func run(exe string, live bool) error {
 		return e
 	}
 	if !live {
+		if e = os.MkdirAll(sap.Home(), 0700); e != nil {
+			return e
+		}
+		if e = os.WriteFile(filepath.Join(sap.Home(), "readonly"), []byte("1"), 0600); e != nil {
+			return e
+		}
+		denied, e := a.session.CallTool(ctx, &mcp.CallToolParams{Name: "sap_run_query_template", Arguments: sap.Result{"template_id": "selection_overview"}})
+		if e != nil || !denied.IsError {
+			return fmt.Errorf("mode switch failed")
+		}
+		locked, e := start()
+		if e != nil {
+			return e
+		}
+		defer locked.session.Close()
+		ro, e := locked.session.ListTools(ctx, nil)
+		if e != nil || len(ro.Tools) != 21 {
+			return fmt.Errorf("read-only tools")
+		}
+		for _, v := range ro.Tools {
+			if !sap.Allowed(v.Name, true) {
+				return fmt.Errorf("blocked tool registered")
+			}
+		}
+		fmt.Println("PASS live mode switch and read-only list", len(ro.Tools))
 		return nil
 	}
 	if _, e = a.call("sap_health_check", nil, ""); e != nil {

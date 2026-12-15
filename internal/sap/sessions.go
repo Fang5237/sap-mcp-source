@@ -10,6 +10,7 @@ import (
 )
 
 type controller struct {
+	channel  string
 	job      *exportJob
 	binding  *binding
 	confirm  func(string) bool

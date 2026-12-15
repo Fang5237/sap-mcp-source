@@ -104,7 +104,7 @@ func inspectTree(root node, mode, q string) Result {
 func (c *controller) extension(n string, a args) Result {
 	switch n {
 	case "sap_list_query_templates":
-		return Success(Result{"templates": []Result{{"id": "selection_overview", "name": "当前查询条件与表格结构"}}})
+		return Success(Result{"templates": []Result{{"id": "selection_overview", "name": "当前查询条件与表格结构"}, {"id": "table_inventory", "name": "汇总当前窗口各表行数和技术列名"}}})
 	case "sap_get_export_status", "sap_cancel_export":
 		return c.jobStatus(a.s("job_id"), n == "sap_cancel_export")
 	}
@@ -132,10 +132,13 @@ func (c *controller) extension(n string, a args) Result {
 		r["popup"] = !strings.HasSuffix(fmt.Sprint(r["active_window"]), "wnd[0]")
 		return Success(r)
 	case "sap_run_query_template":
-		if a.s("template_id") != "selection_overview" {
+		prompt := "检查当前窗口的筛选字段及表格结构，不填写或执行事务。"
+		if a.s("template_id") == "table_inventory" {
+			prompt = "检查当前窗口最多 20 个表格的行数和技术列名，不读取单元格值。"
+		} else if a.s("template_id") != "selection_overview" {
 			return Failure("UNKNOWN_TEMPLATE", "模板未验证")
 		}
-		if d := c.authorize(n, "检查当前窗口的筛选字段及表格结构，不填写或执行事务。"); d != nil {
+		if d := c.authorize(n, prompt); d != nil {
 			return d
 		}
 		s = c.binding.sess
@@ -146,6 +149,9 @@ func (c *controller) extension(n string, a args) Result {
 	}
 	defer root.release()
 	if n == "sap_run_query_template" {
+		if a.s("template_id") == "table_inventory" {
+			return c.inventory(root)
+		}
 		r := inspectTree(root, "sap_get_selection_screen", "")
 		tables := inspectTree(root, "sap_list_tables", "")
 		all := append(r["controls"].([]Result), tables["controls"].([]Result)...)
@@ -155,4 +161,29 @@ func (c *controller) extension(n string, a args) Result {
 		return r
 	}
 	return inspectTree(root, n, a.s("query"))
+}
+
+func (c *controller) inventory(root node) Result {
+	fp, e := c.fingerprint()
+	if e != nil {
+		return failure(e)
+	}
+	scan := inspectTree(root, "sap_list_tables", "")
+	tables := scan["controls"].([]Result)
+	results := []Result{}
+	for _, t := range tables[:min(20, len(tables))] {
+		if c.locked() {
+			return blocked()
+		}
+		if now, e := c.fingerprint(); e != nil || now != fp {
+			return Failure("SCREEN_CHANGED", "画面已变化")
+		}
+		a := args{columnsOnly: true, strings: map[string]string{"table_id": t["id"].(string)}}
+		r, e := readTable(c.binding.sess, a)
+		if e != nil {
+			return failure(e)
+		}
+		results = append(results, r)
+	}
+	return Success(Result{"tables": results, "count": len(results), "truncated": len(tables) > 20 || scan["truncated"] == true})
 }

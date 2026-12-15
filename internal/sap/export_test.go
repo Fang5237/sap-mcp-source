@@ -18,6 +18,7 @@ func TestExportLifecycle(t *testing.T) {
 	}
 	c, g := tableController(t)
 	g.rows = 300
+	g.formula = true
 	c.confirm = func(string) bool { return true }
 	start := func() {
 		r := c.secure(Request{"sap_export_excel", []byte(`{"table_id":"grid","columns":["MATNR"],"start_row":1}`)})
@@ -56,8 +57,11 @@ func TestExportLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer b.Close()
+	if formula, e := b.GetCellFormula("Sheet1", "A3"); e != nil || formula != "" {
+		t.Fatal(formula, e)
+	}
 	rows, e := b.GetRows("Sheet1")
-	if e != nil || len(rows) != 300 || rows[299][0] != "000299" || rows[1][0] != "000001" {
+	if e != nil || len(rows) != 300 || rows[2][0] != "=1+1" || rows[299][0] != "000299" || rows[1][0] != "000001" {
 		t.Fatal(e, len(rows))
 	}
 }

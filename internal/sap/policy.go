@@ -1,6 +1,7 @@
 package sap
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"golang.org/x/sys/windows"
@@ -56,7 +57,10 @@ func (c *controller) ask(body string) bool {
 		fn = confirmLocal
 	}
 	start := time.Now()
-	return fn(body+"\n\n请求方为当前 AI 客户端（身份未核实）。不确定请选否。40 秒后自动取消。") && time.Since(start) < 40*time.Second
+	if c.channel == "" {
+		c.channel = rand.Text()[:8]
+	}
+	return fn("本次连接编号 "+c.channel+"\n"+body+"\n\n请求方为当前 AI 客户端（身份未核实）。不确定请选否。40 秒后自动取消。") && time.Since(start) < 40*time.Second
 }
 func denied() Result {
 	return Failure("CONSENT_DENIED", "未获本次本机确认，已停止。请勿自动重试。")
@@ -137,7 +141,7 @@ func publicResult(r Result) Result {
 	out := Result{}
 	for k, v := range r {
 		switch k {
-		case "connections", "sessions", "checks", "column_info", "controls", "templates", "cell_errors":
+		case "tables", "connections", "sessions", "checks", "column_info", "controls", "templates", "cell_errors":
 			rows, _ := v.([]Result)
 			clean := []Result{}
 			for _, row := range rows {
@@ -178,6 +182,10 @@ func publicResult(r Result) Result {
 func (c *controller) secure(req Request) Result {
 	r := c.guarded(req)
 	safe := publicResult(r)
+	if c.channel == "" {
+		c.channel = rand.Text()[:8]
+	}
+	safe["channel_id"] = c.channel
 	if r["ok"] == true && (req.Name == "sap_read_field" || req.Name == "sap_read_table") {
 		if a, e := parse(req); e == nil && a.details && !a.columnsOnly {
 			if req.Name == "sap_read_field" {

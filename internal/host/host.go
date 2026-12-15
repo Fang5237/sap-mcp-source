@@ -106,6 +106,9 @@ func (h *Host) Close() {
 	}
 }
 func timeout(name string) time.Duration {
+	if name == "sap_set_batch_fields" {
+		return 10 * time.Minute
+	}
 	if name == "sap_read_table" {
 		return 120 * time.Second
 	}

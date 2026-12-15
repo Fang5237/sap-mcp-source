@@ -36,6 +36,7 @@ func collectionOf(items ...any) node {
 }
 
 type fixture struct {
+	formula                                       bool
 	rows, height, top, generation, scrolls, reads int
 	classic, blocked                              bool
 	bad                                           int
@@ -124,6 +125,9 @@ func (f *fixture) grid() node {
 				return nil, ole.NewError(0x80020009)
 			}
 			f.reads++
+			if f.formula && row == 2 {
+				return "=1+1", nil
+			}
 			if a[1] == "CHECK" {
 				return "", nil
 			}
