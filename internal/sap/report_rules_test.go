@@ -2,87 +2,86 @@ package sap
 
 import (
 	"os"
-	"reflect"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestReportRulesStore(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	r := ReportRule{System: "DEV", Client: "600", Code: "ZDEMO01"}
-	rs := []ReportRule{r}
-	if err := SaveReportRules(rs); err != nil {
+func legacyPath() string { return filepath.Join(Home(), "query-reports.json") }
+func legacyFixture(t *testing.T, data string) {
+	t.Helper()
+	if err := os.MkdirAll(Home(), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range [][]ReportRule{{r, r}, {{System: "LS", Client: "600", Code: "ABC"}}, {{System: "DEV", Client: "6AA", Code: "ABC"}}, {{System: "DEV", Client: "600", Code: "/nOTHER"}}, {{System: "DEV", Client: "600", Code: "Z;SAVE"}}, {{System: "DEV", Client: "600", Code: "Z", Program: "Z", Fields: []string{"wnd[0]/tbar[0]/okcd"}}}} {
-		if SaveReportRules(bad) == nil {
-			t.Fatal(bad)
-		}
+	path := legacyPath()
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if got, e := ReportRules(); e != nil || !reflect.DeepEqual(got, rs) {
-		t.Fatal(got, e)
-	}
-	for _, data := range []string{"null", "[", "[] {}", `[{"System":"DEV","Client":"600","Code":"ZDEMO01","Disabld":true}]`} {
-		if e := os.WriteFile(rulesFile(), []byte(data), 0600); e != nil {
-			t.Fatal(e)
+	t.Cleanup(func() {
+		if b, e := os.ReadFile(path); e != nil || string(b) != data {
+			t.Error("legacy data modified", e)
 		}
-		if _, e := ReportRules(); e == nil {
-			t.Fatal(data)
-		}
+	})
+}
+func TestSimulatedZDEMO01SelectionProperties(t *testing.T) {
+	for _, data := range []string{`[{"System":"DEV","Client":"800","Code":"ZDEMO01"}]`, `[{"System":"QAS","Client":"600","Code":"ZDEMO01"}]`, `[{"System":"QAS","Client":"800","Code":"ZDEMO01","Disabled":true}]`, `[{"System":"QAS","Client":"800","Code":"ZDEMO01","Program":"ZDEMO01","Fields":["wnd[0]/usr/txtP_OTHER"]}]`, "[", "null", "[]"} {
+		t.Run(data, func(t *testing.T) {
+			h := newReportHarness(t)
+			legacyFixture(t, data)
+			h.f.id.system = "QAS"
+			h.f.id.client = "800"
+			h.f.c.binding.id = h.f.id
+			h.page["Transaction"] = "ZDEMO01"
+			h.page["Program"] = "ZDEMO01"
+			h.button["Tooltip"] = "执行   (F8)"
+			fields := Result{}
+			for _, name := range []string{"S_BUDAT-LOW", "S_BUDAT-HIGH", "S_VKORG-LOW", "S_VKORG-HIGH"} {
+				id := "wnd[0]/usr/ctxt" + name
+				fields[id] = "private"
+				h.fields[id] = Result{"Id": h.f.id.id + "/" + id, "Type": "GuiCTextField", "Changeable": true, "Text": ""}
+			}
+			if r := h.run("inspect_context", Result{}); r["selection_screen"] != true {
+				t.Fatal(r)
+			}
+			if r := h.run("set_field", Result{"field_id": "wnd[0]/usr/ctxtS_BUDAT-LOW", "value": "private"}); r["matched"] != true {
+				t.Fatal(r)
+			}
+			if r := h.run("set_batch_fields", Result{"fields": fields}); r["ok"] != true || h.writes != 5 {
+				t.Fatal(r)
+			}
+			if r := h.run("check_query_fields", Result{"fields": fields}); r["matched"] != true {
+				t.Fatal(r)
+			}
+			if r := h.run("send_key", Result{"key": "F8"}); r["ok"] != true || h.presses != 1 {
+				t.Fatal(r)
+			}
+		})
 	}
 }
-func TestInspectReport(t *testing.T) {
-	for _, scenario := range []string{"ok", "multiple", "late", "modal", "changed", "session"} {
-		t.Run(scenario, func(t *testing.T) {
-			f := fixtureSAP(t)
-			f.modal = scenario == "modal"
-			scanned := false
-			f.c.apps = func() ([]node, error) {
-				if scenario == "multiple" || scenario == "late" && scanned {
-					return []node{f.app, f.app}, nil
-				}
-				return []node{f.app}, nil
+func TestBatchFilterDiagnostics(t *testing.T) {
+	for _, reason := range []string{"page", "field_type", "field_identity", "field_readonly", "field_read", "field_missing", "execute_button"} {
+		t.Run(reason, func(t *testing.T) {
+			h := newReportHarness(t)
+			id := "wnd[0]/usr/txtP_B"
+			p := h.fields[id]
+			switch reason {
+			case "page":
+				h.page["Program"] = ""
+			case "field_type":
+				p["Type"] = "GuiButton"
+			case "field_identity":
+				p["Id"] = "other"
+			case "field_readonly":
+				p["Changeable"] = false
+			case "field_read":
+				p["Text"] = nil
+			case "field_missing":
+				h.fields[id] = nil
+			case "execute_button":
+				h.button["Changeable"] = false
 			}
-			field := fake(func(m int16, k string, a ...any) (any, error) {
-				scanned = true
-				if scenario == "session" {
-					f.id.session = "other"
-				}
-				switch k {
-				case "Type":
-					return "GuiCTextField", nil
-				case "Id":
-					return f.id.id + "/wnd[0]/usr/ctxtS_DATE-LOW", nil
-				}
-				t.Fatal(k)
-				return nil, nil
-			})
-			f.sess = fake(func(m int16, k string, a ...any) (any, error) {
-				switch k {
-				case "Info":
-					prog := "ZPROG"
-					if scenario == "changed" && scanned {
-						prog = "OTHER"
-					}
-					return mockProps(Result{"SystemName": f.id.system, "Client": f.id.client, "User": f.id.user, "SessionNumber": 1, "SystemNumber": "01", "Language": "ZH", "Transaction": "ZABC", "Program": prog, "ScreenNumber": 1000}), nil
-				case "FindById":
-					switch a[0] {
-					case executeReport:
-						return mockProps(Result{"Id": f.id.id + "/" + executeReport, "Type": "GuiButton", "Text": "", "IconName": "B_EXEC", "Tooltip": "执行 (F8)"}), nil
-					case "wnd[0]/usr":
-						return mockProps(Result{"Children": collectionOf(field, mockProps(Result{"Type": "GuiCheckBox", "Id": f.id.id + "/wnd[0]/usr/chkP_TEST"}))}), nil
-					}
-				}
-				return f.invoke(m, k, a...)
-			})
-			r, e := f.c.inspectReport()
-			if len(f.log) != 0 {
-				t.Fatal(f.log)
-			}
-			if scenario == "ok" {
-				if e != nil || r.Code != "ZABC" || r.Program != "ZPROG" || len(r.Fields) != 2 || r.Fields[0] != "wnd[0]/usr/chkP_TEST" {
-					t.Fatal(r, e)
-				}
-			} else if e == nil {
+			r := h.run("set_batch_fields", Result{"fields": Result{"wnd[0]/usr/txtP_A": "private", id: "private"}})
+			if r["code"] != "FILTER_UNAVAILABLE" || r["filter_reason"] != reason || r["terminal"] != true || r["next_action"] != "stop" || r["partial"] != false || len(r["set"].(Result)) != 0 || h.writes+h.presses != 0 || strings.Contains(r["error"].(string), "private") {
 				t.Fatal(r)
 			}
 		})

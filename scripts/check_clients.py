@@ -16,6 +16,8 @@ parser = distribution_parser()
 parser.add_argument("--arch", choices=("386", "amd64"), default="amd64")
 parser.add_argument("client", choices=("claude", "codex", "workbuddy"))
 options = parser.parse_args()
+if not __debug__:
+    raise RuntimeError("Run without -O")
 buddy = options.client == "workbuddy"
 claude = options.client != "codex"
 cmd = (
@@ -110,13 +112,13 @@ health_check list_instances list_connections connect_existing disconnect
 get_session_info get_screen_info read_field read_fields read_table get_screen_tree
 find_control get_status_bar get_popup list_tables get_selection_screen
 wait_ready get_table_summary export_excel get_export_status cancel_export
-list_query_templates
+list_query_templates inspect_context wait_for_screen
 """.split()
 )
 ASSISTED_ONLY = set(
     """
 connect execute_transaction send_key set_field set_batch_fields press_button
-select_checkbox run_query_template check_query_fields
+select_checkbox run_query_template check_query_fields set_multi_selection select_dropdown select_radio select_tab handle_dialog select_table_rows open_table_cell filter_table sort_table select_layout navigate_tree select_menu
 """.split()
 )
 

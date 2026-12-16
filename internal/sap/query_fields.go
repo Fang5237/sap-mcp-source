@@ -18,7 +18,11 @@ func (c *controller) checkFields(a args) Result {
 	for _, f := range a.fields {
 		r := c.reportAction("verify_filter", args{strings: map[string]string{"field_id": f.id, "value": f.value}})
 		if r == nil || r["ok"] != true {
-			return Result{"ok": false, "error": "无法核验查询条件", "code": "FILTER_UNAVAILABLE", "failed_field": f.id, "next_action": "stop"}
+			if r == nil {
+				r = unavailable("page")
+			}
+			r["failed_field"] = f.id
+			return r
 		}
 		allMatched = allMatched && r["matched"] == true
 		checks = append(checks, Result{"field_id": f.id, "matched": r["matched"], "empty": r["empty"]})

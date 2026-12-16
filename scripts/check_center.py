@@ -212,7 +212,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         mutex.Close()
     print("PASS concurrent installation refused before writes")
     answer("安装 / 修复", "386")
-    expect("31 项工具")
+    expect("45 项工具")
     first = installed_program()
     assert first.read_bytes() == program
     saved = state.read_bytes()
@@ -238,11 +238,11 @@ def check_first_install(main, controls, click, edit_text, home, release):
     finally:
         state.write_bytes(saved)
     print("PASS missing, empty and corrupt state prevent maintenance")
-    answer("回退上一版", "新版保护")
+    click("回退上一版")
     expect("没有上一版本")
     select(["Codex"], 2)
     answer("安装 / 修复", "amd64")
-    expect("31 项工具")
+    expect("45 项工具")
     second = installed_program()
     assert first != second and first.exists()
     answer("回退上一版", "新版保护")
@@ -276,7 +276,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         "PASS denied config directory, intact peer and state, no staging files, retained export sentinel"
     )
     answer("安装 / 修复", "codex、workbuddy、claude")
-    expect("31 项工具")
+    expect("45 项工具")
     assert all(p.is_file() for p in peers)
     expect("Codex、WorkBuddy、Claude Code 配置和程序完整。MCP 本机握手通过")
     expect("本机自检无法确认客户端已连接")
@@ -424,7 +424,7 @@ def check_navigation(main, controls, *, assisted=False):
         and gui.IsWindowEnabled(h)
         and gui.GetWindowLong(h, win32con.GWL_STYLE) & win32con.WS_TABSTOP
     }
-    assert len(expected) == 17, len(expected)
+    assert len(expected) == 16, len(expected)
     assert {
         "Codex",
         "WorkBuddy",
@@ -432,8 +432,7 @@ def check_navigation(main, controls, *, assisted=False):
         "安装 / 修复",
         "回退上一版",
         "卸载",
-        "切换模式",
-        "报表查询规则",
+        "智能体权限设置",
         "选择导出位置",
         "本机自检",
         "检查 SAP",
@@ -604,6 +603,11 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
                 (h for h in windows() if "管理中心" in gui.GetWindowText(h)), None
             )
         )
+        def ready_for_input():
+            items = []
+            gui.EnumChildWindows(main, owned, items)
+            return any(gui.GetWindowText(h) == "智能体权限设置" and gui.IsWindowEnabled(h) for h in items)
+        wait_for(ready_for_input)
         time.sleep(0.5)
         from win32api import GetMonitorInfo, MonitorFromWindow
 
@@ -621,10 +625,17 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         gui.EnumChildWindows(main, owned, controls)
 
         labels = {gui.GetWindowText(h) for h in controls}
+        permission_button = next(h for h in controls if gui.GetWindowText(h) == "智能体权限设置")
+        assert gui.IsWindowEnabled(permission_button)
         assert {"客户端与安装", "连接与诊断", "本地管理中心"} <= labels
 
         def click(text):
             button = next(h for h in controls if gui.GetWindowText(h) == text)
+            wait_for(lambda: gui.IsWindowEnabled(button) and gui.IsWindowEnabled(main))
+            # Dispatch this check before matching text shared by successive results.
+            if text == "本机自检":
+                gui.SendMessageTimeout(button, win32con.BM_CLICK, 0, 0, win32con.SMTO_ABORTIFHUNG, 5000)
+                return
             gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
 
         def edit_text(h):
@@ -635,53 +646,10 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             )
             return buf.value
 
-        def check_report_rules():
-            path = pathlib.Path(d) / "SAPGUIStable/query-reports.json"
-            click("报表查询规则")
-            dialog = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "报表查询规则"), None))
-            items = []
-            gui.EnumChildWindows(dialog, owned, items)
-            edits = sorted((h for h in items if gui.GetClassName(h).lower() == "edit"), key=lambda h: gui.GetWindowRect(h)[0])
-            assert len(edits) == 3
-            assert any(gui.GetWindowText(h) == "添加当前报表" for h in items)
-            def press(name, confirm=False):
-                button = wait_for(lambda: next((h for h in items if gui.GetWindowText(h) == name and gui.IsWindowEnabled(h)), None))
-                gui.PostMessage(button, win32con.BM_CLICK, 0, 0)
-                if confirm:
-                    modal = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "确认查询范围" and gui.GetClassName(h) == "#32770"), None))
-                    gui.PostMessage(gui.GetDlgItem(modal, win32con.IDYES), win32con.BM_CLICK, 0, 0)
-            for edit, value in zip(edits, ("zzz", "001", "z_test")):
-                gui.SendMessage(edit, win32con.WM_SETTEXT, 0, value)
-            press("手动添加", True)
-            wait_for(path.exists)
-            rule, = json.loads(path.read_bytes())
-            assert (rule["System"], rule["Client"], rule["Code"], rule["Disabled"]) == ("ZZZ", "001", "Z_TEST", False)
-            wait_for(lambda: any(gui.GetWindowText(h) == "停用" and gui.IsWindowEnabled(h) for h in items))
-            time.sleep(0.35)
-            box = next(h for h in items if gui.GetClassName(h).lower() == "listbox")
-            assert gui.SendMessage(box, win32con.LB_GETCOUNT, 0, 0) == 1
-            snapshot(dialog, "报表查询规则.png")
-            snapshot(box, "rule-box.png")
-            with Image.open(root / "build/rule-box.png") as img:
-                width = img.width
-                height = gui.SendMessage(box, win32con.LB_GETITEMHEIGHT, 0, 0)
-                for a, b in [(4, width // 6), (width // 6 + 8, width // 2), (width * 2 // 3, width - 8)]:
-                    bounds = (a, 4, b, min(height - 2, img.height - 4))
-                    low, high = img.crop(bounds).convert("L").getextrema()
-                    assert high - low > 45, ("blank report column", bounds)
-            press("停用")
-            wait_for(lambda: json.loads(path.read_bytes())[0]["Disabled"])
-            press("启用", True)
-            wait_for(lambda: not json.loads(path.read_bytes())[0]["Disabled"])
-            press("删除", True)
-            wait_for(lambda: json.loads(path.read_bytes()) == [])
-            press("关闭")
-            wait_for(lambda: not gui.IsWindow(dialog))
-            print("PASS report rules add, disable, enable, delete")
 
         assert any("拒绝、询问和完全允许请在智能体中设置" in gui.GetWindowText(h) for h in controls)
         assert not any("业务操作逐次确认" in gui.GetWindowText(h) for h in controls)
-        check_report_rules()
+        assert not {"切换模式", "切换权限", "报表查询规则", "免确认查询"}.intersection(labels)
         jobs = pathlib.Path(d) / "SAPGUIStable/exports"
         jobs.mkdir(exist_ok=True)
         job_id = "SAP-" + "A" * 26
@@ -706,25 +674,24 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         gui.PostMessage(history, win32con.WM_CLOSE, 0, 0)
         wait_for(lambda: not gui.IsWindow(history))
         print("PASS recent export dialog")
+        # The modal window can be destroyed before Walk re-enables its owner.
+        # Windows may also decline a foreground request from another process.
+        wait_for(lambda: gui.IsWindowEnabled(main))
+        if gui.GetForegroundWindow() != main:
+            ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(main))
+        # check_navigation verifies actual GUI thread activation and focus.
         check_navigation(main, controls, assisted=True)
         if not options.dev:
             check_first_install(
                 main, controls, click, edit_text, pathlib.Path(d), release
             )
-        click("切换模式")
-        modal = wait_for(
-            lambda: next(
-                (h for h in windows() if gui.GetClassName(h) == "#32770"), None
-            )
-        )
-        gui.PostMessage(gui.GetDlgItem(modal, win32con.IDYES), win32con.BM_CLICK, 0, 0)
-        wait_for(lambda: (pathlib.Path(d) / "SAPGUIStable/readonly").exists())
+        (pathlib.Path(d) / "SAPGUIStable/readonly").touch()
         click("本机自检")
         time.sleep(0.3)
 
         wait_for(
             lambda: any(
-                "MCP 本机握手通过，22 项工具" in edit_text(h)
+                "MCP 本机握手通过，24 项工具" in edit_text(h)
                 and "本机自检无法确认客户端已连接" in edit_text(h)
                 for h in controls
                 if gui.GetClassName(h).lower() == "edit"
@@ -754,7 +721,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
                     text = edit_text(h)
                     if "未通过检查" in text:
                         raise AssertionError(text.split("\r\n\r\n")[0])
-                    if "配置已更新" in text and "22 项工具" in text:
+                    if "配置已更新" in text and "24 项工具" in text:
                         return True
                 return False
 
@@ -792,7 +759,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             content = message[len(prefix) : -len(suffix)]
             assert "如提示信任" not in content and ".exe" not in content.lower()
             assert (
-                "预期 22 项工具" in content
+                "预期 24 项工具" in content
                 and d not in content
                 and "尚未创建" in content
             )
@@ -840,14 +807,6 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         print(
             "PASS exact preview bytes, no export writes, denied save, two distinct complete ZIPs"
         )
-        click("切换模式")
-        modal = wait_for(
-            lambda: next(
-                (h for h in windows() if gui.GetClassName(h) == "#32770"), None
-            )
-        )
-        gui.PostMessage(gui.GetDlgItem(modal, win32con.IDNO), win32con.BM_CLICK, 0, 0)
-        wait_for(lambda: gui.IsWindowEnabled(main))
         assert (pathlib.Path(d) / "SAPGUIStable/readonly").exists()
         gui.PostMessage(main, win32con.WM_CLOSE, 0, 0)
         assert proc.wait(5) == 0

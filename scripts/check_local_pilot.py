@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 import lief
-from local_pilot import DIST, EXES, SUMS, ZIP, digest, manifest, read_zip, verify
+from local_pilot import DIST, EXES, SUMS, ZIP, digest, manifest, read_zip, reference_for, verify
 
 
 def reject(files, thumb, reason):
@@ -18,7 +18,7 @@ def reject(files, thumb, reason):
         sha = digest((root / ZIP).read_bytes())
         (root / (ZIP + '.sha256')).write_text(f'{sha}  {ZIP}', encoding='utf8')
         try:
-            verify(root, thumb, DIST)
+            verify(root, thumb, reference)
         except ValueError as error:
             if reason not in str(error):
                 raise
@@ -29,8 +29,9 @@ def reject(files, thumb, reason):
 
 if __name__ == '__main__':
     thumbprint = sys.argv[1].lower()
-    source = DIST / 'local-pilot'
-    verify(source, thumbprint, DIST)
+    source = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else DIST
+    reference = reference_for(source)
+    verify(source, thumbprint, reference)
     base = read_zip(source)
     reject(base, '0' * 40, 'Wrong signer')
     reject({k: v for k, v in base.items() if k != EXES[0]}, thumbprint, 'Unexpected ZIP members')

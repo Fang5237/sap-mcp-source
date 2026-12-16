@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
 	"os"
@@ -15,12 +14,10 @@ import (
 )
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--inspect-report" {
-		r, e := sap.InspectCurrentReport()
-		if e != nil || json.NewEncoder(os.Stdout).Encode(r) != nil {
-			os.Exit(1)
-		}
-		return
+	// Never propagate the isolated C/E runtime switch to child processes.
+	if os.Getenv("SAP_CENTER_STRESS_PREEMPT") == "1" && os.Getenv("GODEBUG") == "asyncpreemptoff=1" {
+		os.Unsetenv("SAP_CENTER_STRESS_PREEMPT")
+		os.Unsetenv("GODEBUG")
 	}
 	smoke := len(os.Args) == 2 && os.Args[1] == "--check-ui"
 	var w *walk.MainWindow
@@ -36,38 +33,63 @@ func main() {
 	}
 	self, _ := os.Executable()
 	base := filepath.Dir(self)
-	detected := env.Detected()
+
+	c := new(controller)
 	arches := []string{"", "386", "amd64"}
 	labels := []string{"请选择 SAP 位数", setup.ArchLabel(arches[1]), setup.ArchLabel(arches[2])}
-	idx := max(0, slices.Index(arches, setup.DetectArch()))
+	idx := 0
+	initial := true
 	refresh := func(note string) {
-		label := "辅助查询 · 工具授权由智能体管理"
-		if sap.ReadOnly() {
-			label = "只读 · 已禁用业务操作"
-		}
-		mode.SetText(label)
-		status.SetText(note + "\r\n\r\n" + env.Summary() + "\r\n\r\n导出位置  " + sap.ExportDir())
+		first := initial
+		c.start("正在读取安装状态", 10, false, func(ctx context.Context) func() {
+			var found []string
+			var index int
+			if first {
+				found = env.Detected()
+				index = max(0, slices.Index(arches, setup.DetectArch()))
+			}
+			summary := env.SummaryContext(ctx)
+			dir := sap.ExportDir()
+			label := "辅助查询 · 工具授权由智能体管理"
+			if sap.ReadOnly() {
+				label = "只读 · 已禁用业务操作"
+			}
+			return func() {
+				if first {
+					initial = false
+					idx = index
+					arch.SetCurrentIndex(idx)
+					for i, b := range boxes {
+						b.SetChecked(slices.Contains(found, setup.Clients[i]))
+					}
+				}
+				mode.SetText(label)
+				status.SetText(note + "\r\n\r\n" + summary + "\r\n\r\n导出位置  " + dir)
+			}
+		})
 	}
 	confirm := func(msg string) bool {
-		return walk.MsgBox(w, "请确认", msg, walk.MsgBoxYesNo|walk.MsgBoxDefButton2|walk.MsgBoxIconWarning) == walk.DlgCmdYes
+		return c.confirm(func() bool {
+			return walk.MsgBox(w, "请确认", msg, walk.MsgBoxYesNo|walk.MsgBoxDefButton2|walk.MsgBoxIconWarning) == walk.DlgCmdYes
+		})
 	}
 	open := func(p string) {
-		if !filepath.IsAbs(p) || exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p).Start() != nil {
-			refresh("无法打开，请检查路径。")
-		}
+		go func() {
+			if !filepath.IsAbs(p) || exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p).Start() != nil {
+				c.queue(func() { refresh("无法打开，请检查路径。") })
+			}
+		}()
 	}
 	var stop *walk.PushButton
 	var maintenance *walk.Composite
 	var permissions, footer, diagnostics *walk.Composite
-	var cancel context.CancelFunc
-	var applying bool
 	busy := func(on bool) {
 		maintenance.SetEnabled(!on)
 		permissions.SetEnabled(!on)
 		footer.SetEnabled(!on)
 		diagnostics.SetEnabled(!on)
-		stop.SetVisible(on)
-		if on {
+		stop.SetVisible(on && !c.writing)
+		if on && !c.writing {
 			stop.SetFocus()
 		} else {
 			status.SetFocus()
@@ -89,25 +111,17 @@ func main() {
 			return
 		}
 
-		ctx, end := context.WithCancel(context.Background())
-		cancel = end
-		busy(true)
-		status.SetText(prefix + "正在检查，请稍候…")
-		go func() {
+		stage := "正在执行本机自检"
+		if live {
+			stage = "正在检查 SAP GUI 环境"
+		}
+		c.start(stage, 30, false, func(ctx context.Context) func() {
 			note := prefix + env.CheckClients(ctx, names, live)
 			if ctx.Err() == nil {
 				note += "\r\n\r\n" + setup.SystemSummary()
 			}
-			w.Synchronize(func() {
-				if ctx.Err() != nil {
-					note = prefix + "检测已取消。"
-				}
-				end()
-				cancel = nil
-				busy(false)
-				refresh(note)
-			})
-		}()
+			return func() { refresh(note) }
+		})
 	}
 	probe := func(live bool) func() {
 		return func() {
@@ -124,61 +138,61 @@ func main() {
 				refresh("请先选择客户端。")
 				return
 			}
-			if err := env.CheckAction(key, names); err != nil {
-				refresh("维护已停止。" + err.Error())
-				return
-			}
-			a := arch.CurrentIndex()
-			if a < 1 && key == "install" {
-				refresh("请先确认 SAP GUI 位数。64 位 Windows 也能运行 32 位 SAP GUI。不确定时请联系 IT。")
-				return
-			}
-			detail := "请先退出相关客户端。"
-			switch key {
-			case "install":
-				detail += "\r\n所选 SAP GUI 位数为 " + labels[a] + "。"
-				if idx > 0 && idx != a {
-					detail += "\r\n本机检测到 " + labels[idx] + "，与所选位数不同。未核实请选「否」并联系 IT。"
-				}
-			case "rollback":
-				detail += "\r\n回退到旧版后新版保护将不再生效。"
-			case "uninstall":
-				detail += "\r\n将移除所选客户端的托管配置，保留本地导出文件。"
-			}
-			if !confirm("当前模式为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
-				return
-			}
-			var source string
-			if key == "install" {
-				source = filepath.Join(base, "bin", "windows-"+arches[a], "sap-gui-stable.exe")
-			}
-			applying = true
-			w.SetEnabled(false)
-			status.SetText("正在" + label + "，请稍候…")
-			go func() {
-				_, err := env.Apply(key, names, source)
-				if err == nil && key != "uninstall" {
-					err = env.Status(names)
-				}
-				w.Synchronize(func() {
-					applying = false
-					w.SetEnabled(true)
+			c.start("正在检查 MCP 程序完整性", 15, false, func(ctx context.Context) func() {
+				err := env.CheckActionContext(ctx, key, names)
+				return func() {
 					if err != nil {
-						refresh(label + "未通过检查。\r\n" + setup.MaintenanceMessage(err))
+						refresh("维护已停止。" + err.Error())
 						return
 					}
+					a := arch.CurrentIndex()
+					if a < 1 && key == "install" {
+						refresh("请先确认 SAP GUI 位数。64 位 Windows 也能运行 32 位 SAP GUI。不确定时请联系 IT。")
+						return
+					}
+					detail := "请先退出相关客户端。"
+					switch key {
+					case "install":
+						detail += "\r\n所选 SAP GUI 位数为 " + labels[a] + "。"
+						if idx > 0 && idx != a {
+							detail += "\r\n本机检测到 " + labels[idx] + "，与所选位数不同。未核实请选「否」并联系 IT。"
+						}
+					case "rollback":
+						detail += "\r\n回退到旧版后新版保护将不再生效。"
+					case "uninstall":
+						detail += "\r\n将移除所选客户端的托管配置，保留本地导出文件。"
+					}
+					if !confirm("当前模式为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
+						return
+					}
+					var source string
 					if key == "install" {
-						note := "配置已更新，请重启所选客户端。工具授权请在智能体内设置。"
-						runProbe(false, note+"\r\n")
-						return
+						source = filepath.Join(base, "bin", "windows-"+arches[a], "sap-gui-stable.exe")
 					}
-					refresh(label + "完成。请重新打开所选客户端并检查工具清单。")
-				})
-			}()
+					c.start("正在"+label, 30, true, func(context.Context) func() {
+						_, err := env.Apply(key, names, source)
+						if err == nil && key != "uninstall" {
+							err = env.Status(names)
+						}
+						return func() {
+							if err != nil {
+								refresh(label + "未通过检查。\r\n" + setup.MaintenanceMessage(err))
+								return
+							}
+							if key == "install" {
+								note := "配置已更新，请重启所选客户端。工具授权请在智能体内设置。"
+								runProbe(false, note+"\r\n")
+								return
+							}
+							refresh(label + "完成。请重新打开所选客户端并检查工具清单。")
+						}
+					})
+				}
+			})
 		}
 	}
 	check := func(i int, title string) CheckBox {
-		return CheckBox{AssignTo: &boxes[i], Text: title, Checked: slices.Contains(detected, setup.Clients[i])}
+		return CheckBox{AssignTo: &boxes[i], Text: title, Checked: false}
 	}
 	paper := SolidColorBrush{Color: walk.RGB(255, 255, 255)}
 	mist := SolidColorBrush{Color: walk.RGB(242, 245, 249)}
@@ -188,7 +202,7 @@ func main() {
 		return Label{Text: title, Font: Font{Family: "Microsoft YaHei UI", PointSize: 10, Bold: true}, TextColor: ink}
 	}
 	inset := Margins{Left: 18, Right: 18, Top: 12, Bottom: 12}
-	err := (MainWindow{Visible: false, AssignTo: &w, Title: "SAP 智能助手   ·   管理中心   " + sap.Version, MinSize: Size{Width: 490, Height: 270}, Size: Size{Width: 785, Height: 690}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 9}, Layout: VBox{MarginsZero: true, SpacingZero: true}, Children: []Widget{
+	err := (MainWindow{Visible: false, AssignTo: &w, Title: "SAP 智能助手 V" + sap.Version + " · 管理中心", MinSize: Size{Width: 490, Height: 270}, Size: Size{Width: 785, Height: 690}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 9}, Layout: VBox{MarginsZero: true, SpacingZero: true}, Children: []Widget{
 		ScrollView{AssignTo: &viewport, Layout: VBox{MarginsZero: true, SpacingZero: true}, Children: []Widget{
 			Composite{Background: mist, Layout: VBox{Margins: Margins{Left: 16, Top: 14, Right: 16, Bottom: 14}, Spacing: 10}, Children: []Widget{
 				Composite{Background: paper, Layout: HBox{Margins: Margins{Left: 18, Right: 18, Top: 11, Bottom: 11}}, Children: []Widget{
@@ -202,23 +216,25 @@ func main() {
 				Composite{AssignTo: &permissions, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{section("查询与导出"), HSpacer{}, Label{AssignTo: &mode, TextColor: teal}}},
 					Label{Text: "工具的拒绝、询问和完全允许请在智能体中设置。", TextColor: walk.RGB(68, 88, 116)},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "切换模式", OnClicked: func() {
-						if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {
-							return
-						}
-						if setup.SetReadOnly(!sap.ReadOnly()) != nil {
-							refresh("无法修改模式。")
-							return
-						}
-						refresh("已更新模式。工具授权请在智能体内设置。")
-					}}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "报表查询规则", OnClicked: func() { reportDialog(w) }}, PushButton{MinSize: Size{Height: 32, Width: 122}, Text: "选择导出位置", OnClicked: func() {
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 144}, Text: "智能体权限设置", OnClicked: func() {
+						c.start("正在读取客户端配置", 10, false, func(ctx context.Context) func() {
+							p := loadPermissions(ctx)
+							return func() { p.controller = c; p.show(w) }
+						})
+					}}, PushButton{MinSize: Size{Height: 32, Width: 122}, Text: "选择导出位置", OnClicked: func() {
 						d := walk.FileDialog{Title: "选择本机非共享目录"}
 						if ok, _ := d.ShowBrowseFolder(w); ok {
-							if setup.SetExportDir(d.FilePath) != nil {
-								refresh("请选择可写的本地目录。")
-								return
-							}
-							refresh("导出位置已更新。")
+							path := d.FilePath
+							c.start("正在检查并保存导出位置", 10, true, func(context.Context) func() {
+								err := setup.SetExportDir(path)
+								return func() {
+									if err != nil {
+										refresh("请选择可写的本地目录。")
+										return
+									}
+									refresh("导出位置已更新。")
+								}
+							})
 						}
 					}}, HSpacer{}}},
 				}},
@@ -230,21 +246,31 @@ func main() {
 						reveal(viewport, stop)
 					}
 				}, Text: "取消检测", Visible: false, OnClicked: func() {
-					if cancel != nil {
-						cancel()
+					if c.cancel != nil && !c.writing {
+						c.cancel()
 					}
 				}}}},
-				Composite{AssignTo: &footer, Background: paper, Layout: Grid{Columns: 4, Margins: Margins{Left: 14, Right: 14, Top: 6, Bottom: 6}, Spacing: 8}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "最近导出", OnClicked: func() { exportDialog(w, open) }}, PushButton{MinSize: Size{Height: 32}, Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{MinSize: Size{Height: 32}, Text: "诊断包", OnClicked: func() {
-					report := env.SupportPreview()
-					if !confirm("以下是诊断包的全部内容。仅保存到本机，不会上传。\r\n\r\n" + report.Text() + "\r\n\r\n保存诊断包？") {
-						return
-					}
-					p, err := report.Save(env.Root)
-					if err != nil {
-						refresh("无法保存诊断包，请检查个人目录权限及磁盘空间。")
-						return
-					}
-					refresh("已保存诊断包，请按公司规定分享。\r\n" + p)
+				Composite{AssignTo: &footer, Background: paper, Layout: Grid{Columns: 4, Margins: Margins{Left: 14, Right: 14, Top: 6, Bottom: 6}, Spacing: 8}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "最近导出", OnClicked: func() {
+					c.start("正在读取导出记录", 10, false, func(context.Context) func() { return prepareExports(w, open) })
+				}}, PushButton{MinSize: Size{Height: 32}, Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); go func() { os.MkdirAll(p, 0700); open(p) }() }}, PushButton{MinSize: Size{Height: 32}, Text: "诊断包", OnClicked: func() {
+					c.start("正在收集诊断信息", 30, false, func(context.Context) func() {
+						report := env.SupportPreview()
+						return func() {
+							if !confirm("以下是诊断包的全部内容。仅保存到本机，不会上传。\r\n\r\n" + report.Text() + "\r\n\r\n保存诊断包？") {
+								return
+							}
+							c.start("正在保存诊断包", 30, true, func(context.Context) func() {
+								p, err := report.Save(env.Root)
+								return func() {
+									if err != nil {
+										refresh("无法保存诊断包，请检查个人目录权限及磁盘空间。")
+										return
+									}
+									refresh("已保存诊断包，请按公司规定分享。\r\n" + p)
+								}
+							})
+						}
+					})
 				}}, PushButton{MinSize: Size{Height: 32}, Text: "离线手册", OnClicked: func() { open(filepath.Join(base, "使用手册.html")) }}}},
 			}}}}}}).Create()
 	if err != nil {
@@ -254,7 +280,8 @@ func main() {
 		walk.MsgBox(nil, "管理中心", "界面初始化失败，请检查完整解压包。", walk.MsgBoxIconError)
 		return
 	}
-	refresh("选择客户端后，点「本机自检」检查配置和连接。")
+	mode.SetText("正在检测模式…")
+	status.SetText("正在读取客户端配置…")
 	if smoke {
 		if w.Handle() == 0 || status.Text() == "" || mode.Text() == "" || arch.CurrentIndex() < 0 || boxes[2] == nil {
 			os.Exit(3)
@@ -265,16 +292,12 @@ func main() {
 	styleButtons(w)
 	placeCenter(w)
 	followFocus(w, viewport, status)
+	c.window = w
+	c.status = status
+	c.busy = busy
+	w.Closing().Attach(c.close)
 	w.Show()
-	w.Closing().Attach(func(prevent *bool, _ walk.CloseReason) {
-		if applying {
-			*prevent = true
-			return
-		}
-		if cancel != nil {
-			cancel()
-			*prevent = true
-		}
-	})
+	defer c.monitor(env.Root)()
+	refresh("选择客户端后，点「本机自检」检查配置和连接。")
 	w.Run()
 }

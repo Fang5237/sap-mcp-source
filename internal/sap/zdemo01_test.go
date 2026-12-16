@@ -10,14 +10,6 @@ func TestZDEMO01(t *testing.T) {
 	for _, scenario := range []string{"ok", "manual", "readonly", "otherSystem", "otherClient", "modal", "otherProgram", "resultPage", "changed", "startError", "wrongControl", "save", "submit", "post", "changedButton", "mixedBatch"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Setenv("LOCALAPPDATA", t.TempDir())
-			if err := SaveReportRules([]ReportRule{{System: "DEV", Client: "600", Code: "ZDEMO01", Program: "ZDEMO01", Fields: []string{"wnd[0]/usr/ctxtS_ERDAT-LOW", "wnd[0]/usr/ctxtS_ERDAT-HIGH", "wnd[0]/usr/txtS_ERNAM-LOW"}}}); err != nil {
-				t.Fatal(err)
-			}
-			if scenario == "manual" {
-				if err := SaveReportRules([]ReportRule{{System: "DEV", Client: "600", Code: "ZDEMO01"}}); err != nil {
-					t.Fatal(err)
-				}
-			}
 			f := fixtureSAP(t)
 			f.id.system = "DEV"
 			f.id.client = "600"
@@ -63,9 +55,11 @@ func TestZDEMO01(t *testing.T) {
 				case "FindById":
 					id := a[0].(string)
 					if id == executeReport || reportFilter.MatchString(id) {
-						var written any
+						var written any = ""
 						return fake(func(mode int16, key string, params ...any) (any, error) {
 							switch key {
+							case "Changeable":
+								return true, nil
 							case "Id":
 								if scenario == "wrongControl" {
 									return "wrong", nil
@@ -124,9 +118,14 @@ func TestZDEMO01(t *testing.T) {
 					t.Fatal(starts, sets, presses)
 				}
 				return
+			case "otherClient", "otherSystem", "otherProgram":
+				if r := single(); r["matched"] != true || sets != 1 {
+					t.Fatal(r)
+				}
+				return
 			case "mixedBatch":
 				r := run("set_batch_fields", `{"fields":{"wnd[0]/usr/ctxtS_ERDAT-LOW":"a","wnd[0]/usr/txtOTHER":"b"}}`)
-				if r["ok"] != true || sets != 1 || len(f.log) != 1 {
+				if r["code"] != "FILTER_UNAVAILABLE" || r["partial"] != false || sets != 0 || len(f.log) != 0 {
 					t.Fatal(r, sets)
 				}
 				return

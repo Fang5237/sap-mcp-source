@@ -9,7 +9,7 @@ import (
 func extensions() []Spec {
 	job := Result{"job_id": str("当前客户端的导出任务编号")}
 	return []Spec{
-		tool("check_query_fields", "一次核对已配置报表的筛选条件，仅返回 matched、empty 和失败字段，不发送原值。优先使用填写结果，禁止逐项回读。", true, false, Result{"fields": Result{"type": "object", "additionalProperties": str("期望文本"), "minProperties": 1, "maxProperties": 100}}, "fields"),
+		tool("check_query_fields", "一次核对标准报表的筛选条件，仅返回 matched、empty 和失败字段，不发送原值。优先使用填写结果，禁止逐项回读。", true, false, Result{"fields": Result{"type": "object", "additionalProperties": str("期望文本"), "minProperties": 1, "maxProperties": 100}}, "fields"),
 		tool("read_fields", "返回选定的多个原值，工具权限由客户端决定。普通查询请用 sap_check_query_fields。", true, false, Result{"field_ids": Result{"type": "array", "items": str("字段路径"), "minItems": 1, "maxItems": 20, "uniqueItems": true}}, "field_ids"),
 		tool("get_screen_tree", "查看活动窗口控件结构，不返回文本和值", true, false, controlParams(false)),
 		tool("find_control", "按关联标签、名称、技术路径或类型搜索，按匹配程度列出候选，不返回原文", true, false, controlParams(true), "query"),

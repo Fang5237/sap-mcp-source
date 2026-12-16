@@ -21,6 +21,11 @@ func (c *controller) reportScreen(b *binding) (Result, error) {
 // nil delegates to the standard validated tool execution. After any effect,
 // never fall through to a second execution, even on a COM timeout.
 func (c *controller) reportAction(n string, a args) Result {
+	return c.reportActionOn(n, a, nil)
+}
+
+// Pin each batch check and write to the same page, even between two valid reports.
+func (c *controller) reportActionOn(n string, a args, expected Result) Result {
 	b := c.binding
 	if b == nil {
 		return nil
@@ -28,6 +33,7 @@ func (c *controller) reportAction(n string, a args) Result {
 	relative := func(id string) string { return strings.TrimPrefix(id, b.id.id+"/") }
 	id := executeReport
 	var code string
+	filterControl, standardPath := false, true
 	switch n {
 	case "sap_execute_transaction":
 		code = strings.ToUpper(strings.TrimSpace(a.s("tcode")))
@@ -39,14 +45,10 @@ func (c *controller) reportAction(n string, a args) Result {
 		}
 	case "sap_select_checkbox":
 		id = relative(a.s("checkbox_id"))
-		if !reportCheck.MatchString(id) {
-			return nil
-		}
+		filterControl, standardPath = true, reportCheck.MatchString(id)
 	case "sap_set_field", "verify_filter":
 		id = relative(a.s("field_id"))
-		if !reportFilter.MatchString(id) {
-			return nil
-		}
+		filterControl, standardPath = true, reportFilter.MatchString(id)
 	case "sap_send_key":
 		k, e := keyCode(a.s("key"))
 		if e != nil || k != 8 || relative(a.s("window")) != "wnd[0]" {
@@ -63,96 +65,111 @@ func (c *controller) reportAction(n string, a args) Result {
 	if e != nil {
 		return failure(e)
 	}
-	if code == "" {
-		code, _ = r["transaction"].(string)
-	}
-	rule, ok := activeRule(b, code)
-	if !ok {
-		return nil
-	}
-	unchanged := func() bool {
-		updated, ok := activeRule(b, code)
-		return ok && updated.Program == rule.Program && slices.Equal(updated.Fields, rule.Fields) && !c.locked()
-	}
-	stop := func() Result {
-		return Failure("SCREEN_CHANGED", "未能核实报表 查询画面，已停止。请核对窗口，勿自动重试。")
-	}
+	stop := func() Result { return Failure("SCREEN_CHANGED", "画面发生变化，请停止操作。") }
 	interrupted := func() Result {
-		v := Failure("QUERY_INTERRUPTED", "查询操作结果不确定，请核对窗口，勿自动重试。")
+		v := Failure("QUERY_INTERRUPTED", "查询结果无法确认，请核对画面。")
 		v["partial"] = true
 		return v
 	}
-	if n == "sap_execute_transaction" {
-		if rule.selection(r) && hasExecute(b) {
-			return Success(r)
-		} // retain filters if already here
+	if expected != nil && !samePage(expected, r) {
+		return stop()
+	}
+	if r["active_window"] != "wnd[0]" {
+		return unavailable("page")
+	}
+	if n == "sap_execute_transaction" && r["transaction"] != code {
+		// Before navigation there is no report identity to infer. Validate the landing page once.
 		sn := fmt.Sprint(r["screen_number"])
-		if r["active_window"] != "wnd[0]" || r["transaction"] != "SESSION_MANAGER" || r["program"] != "SAPLSMTR_NAVIGATION" || (sn != "100" && sn != "0100") {
-			return nil
+		if r["transaction"] == "SESSION_MANAGER" && r["program"] == "SAPLSMTR_NAVIGATION" && (sn == "100" || sn == "0100") && !strings.HasPrefix(code, "/") && code != "END" && code != "EX" {
+			now, err := c.reportScreen(b)
+			if err != nil || !samePage(r, now) {
+				return stop()
+			}
+			if do(b.sess, call, "StartTransaction", code) != nil {
+				return interrupted()
+			}
+			after, err := c.reportScreen(b)
+			if err != nil || after["active_window"] != "wnd[0]" || statusError(after) {
+				return interrupted()
+			}
+			if fmt.Sprint(after["screen_number"]) == "1000" {
+				if after["transaction"] != code || selectionReason(b, after) != "" {
+					return interrupted()
+				}
+				final, err := c.reportScreen(b)
+				if err != nil || !samePage(after, final) {
+					return interrupted()
+				}
+			}
+			return Success(after)
 		}
+		return nil
+	}
+	if fmt.Sprint(r["screen_number"]) != "1000" {
+		if filterControl && standardPath {
+			return unavailable("page")
+		}
+		return nil
+	}
+	if filterControl && !standardPath {
+		return unavailable("field_path")
+	}
+	if reason := selectionReason(b, r); reason != "" {
+		return unavailable(reason)
+	}
+	unchanged := func() bool {
 		now, err := c.reportScreen(b)
-		if err != nil || now["active_window"] != r["active_window"] || now["transaction"] != r["transaction"] || now["program"] != r["program"] || now["screen_number"] != r["screen_number"] || now["title"] != r["title"] {
-			return stop()
-		}
-		if !unchanged() {
-			return blocked()
-		}
-		if do(b.sess, call, "StartTransaction", rule.Code) != nil {
-			return interrupted()
+		if err != nil || !samePage(r, now) || selectionReason(b, now) != "" {
+			return false
 		}
 		after, err := c.reportScreen(b)
-		if err != nil || !rule.selection(after) || !hasExecute(b) {
-			return interrupted()
+		return err == nil && samePage(now, after)
+	}
+	if n == "sap_execute_transaction" {
+		if !unchanged() {
+			return stop()
 		}
-		return Success(after)
-	}
-	if !rule.selection(r) {
-		return nil
-	}
-	filter := n == "sap_set_field" || n == "sap_select_checkbox" || n == "verify_filter"
-	if filter && ((rule.Program != "" && !slices.Contains(rule.Fields, id)) || !hasExecute(b)) {
-		return nil
+		return Success(r)
 	}
 	target, err := find(b.sess, id)
 	if err != nil {
-		return failure(err)
+		if filterControl {
+			return unavailable("field_missing")
+		}
+		return unavailable("execute_button")
 	}
 	defer target.release()
-	if text(target, "Id") != b.id.id+"/"+id {
-		return stop()
-	}
-	if n == "sap_select_checkbox" {
-		if text(target, "Type") != "GuiCheckBox" {
-			return stop()
+	verifyTarget := func() string {
+		if !filterControl {
+			if text(target, "Id") != b.id.id+"/"+id || !reportExecuteButton(target) {
+				return "execute_button"
+			}
+			return ""
 		}
-	} else if filter {
+		if text(target, "Id") != b.id.id+"/"+id {
+			return "field_identity"
+		}
 		typ := "GuiCTextField"
-		if strings.HasPrefix(id, "wnd[0]/usr/txt") {
+		if n == "sap_select_checkbox" {
+			typ = "GuiCheckBox"
+		} else if strings.HasPrefix(id, "wnd[0]/usr/txt") {
 			typ = "GuiTextField"
 		}
 		if text(target, "Type") != typ {
-			return stop()
+			return "field_type"
 		}
-	} else {
-		// Resolve F8 to this specific Execute button, never send a generic key.
-		if !reportExecuteButton(target) {
-			return nil
+		if !editable(target) {
+			return "field_readonly"
 		}
+		return ""
 	}
-	now, err := c.reportScreen(b)
-	if err != nil {
-		return failure(err)
+	if reason := verifyTarget(); reason != "" {
+		return unavailable(reason)
 	}
-	if !rule.selection(now) || now["title"] != r["title"] || now["program"] != r["program"] {
+	if !unchanged() || verifyTarget() != "" || !unchanged() {
 		return stop()
 	}
-	if !unchanged() {
-		return blocked()
-	}
-	if filter {
-		if !hasExecute(b) || text(target, "Id") != b.id.id+"/"+id || !unchanged() {
-			return stop()
-		}
+	if filterControl {
 		if n == "sap_select_checkbox" {
 			if do(target, set, "Selected", a.selected) != nil {
 				return interrupted()
@@ -162,7 +179,7 @@ func (c *controller) reportAction(n string, a args) Result {
 				return interrupted()
 			}
 			after, e := c.reportScreen(b)
-			if e != nil || !rule.selection(after) || after["title"] != r["title"] || after["program"] != r["program"] || !unchanged() {
+			if e != nil || !samePage(r, after) || !unchanged() {
 				return interrupted()
 			}
 			return Success(Result{"selected": a.selected, "matched": true})
@@ -172,14 +189,20 @@ func (c *controller) reportAction(n string, a args) Result {
 		}
 		v, e := scalar(target, get, "Text")
 		if e != nil {
+			if n == "verify_filter" {
+				return unavailable("field_read")
+			}
 			return interrupted()
 		}
 		after, e := c.reportScreen(b)
-		if e != nil || !rule.selection(after) || after["title"] != r["title"] || after["program"] != r["program"] || !unchanged() {
+		if e != nil || !samePage(r, after) || !unchanged() {
 			return interrupted()
 		}
 		actual, ok := v.(string)
 		if !ok {
+			if n == "verify_filter" {
+				return unavailable("field_read")
+			}
 			return interrupted()
 		}
 		matched := actual == a.s("value")
@@ -197,13 +220,17 @@ func (c *controller) reportAction(n string, a args) Result {
 		return interrupted()
 	}
 	after, err := c.reportScreen(b)
-	if err != nil {
+	if err != nil || statusError(after) || after["active_window"] != "wnd[0]" {
 		return interrupted()
 	}
-	return Success(after)
+	result := c.pageContext(b, after)
+	if result["ok"] != true {
+		return interrupted()
+	}
+	return result
 }
 
 func reportExecuteButton(target node) bool {
 	label, err := scalar(target, get, "Text")
-	return err == nil && label == "" && text(target, "Type") == "GuiButton" && text(target, "IconName") == "B_EXEC" && slices.Contains([]string{"执行(F8)", "Execute(F8)"}, strings.Join(strings.Fields(text(target, "Tooltip")), ""))
+	return err == nil && editable(target) && label == "" && text(target, "Type") == "GuiButton" && text(target, "IconName") == "B_EXEC" && slices.Contains([]string{"执行(F8)", "Execute(F8)"}, strings.Join(strings.Fields(text(target, "Tooltip")), ""))
 }

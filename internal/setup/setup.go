@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"debug/pe"
 	"encoding/hex"
@@ -10,12 +11,14 @@ import (
 	"fmt"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sap-gui-stable/internal/sap"
 	"slices"
 	"strings"
+	"time"
 )
 
 var Clients = []string{"codex", "workbuddy", "claude"}
@@ -47,10 +50,28 @@ func User() (Environment, error) {
 		"claude":    filepath.Join(cfg, ".claude.json"),
 	}}, nil
 }
+
+// Desktop is opt-in and has its own version history. Existing all/auto
+// selections and Claude Code permission storage must remain unchanged.
+const DesktopClient = "claude-desktop"
+
+func Desktop() (Environment, error) {
+	localDir, roaming := os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")
+	if !filepath.IsAbs(localDir) || !filepath.IsAbs(roaming) {
+		return Environment{}, errors.New("未找到个人配置目录")
+	}
+	return Environment{Root: filepath.Join(localDir, "SAPGUIStable", "desktop"), Files: map[string]string{DesktopClient: filepath.Join(roaming, "Claude", "claude_desktop_config.json")}}, nil
+}
+func (env Environment) clients() []string {
+	if len(env.Files) == 1 && env.Files[DesktopClient] != "" {
+		return []string{DesktopClient}
+	}
+	return Clients
+}
 func exists(p string) bool { s, e := os.Stat(p); return e == nil && !s.IsDir() }
 func (env Environment) Detected() []string {
 	var list []string
-	for _, name := range Clients {
+	for _, name := range env.clients() {
 		_, err := exec.LookPath(name)
 		if err == nil || exists(env.Files[name]) || name == "workbuddy" && exists(filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "WorkBuddy", "WorkBuddy.exe")) {
 			list = append(list, name)
@@ -142,16 +163,58 @@ func (env Environment) pathValid(p string) bool {
 	}
 	return p != "" && filepath.Base(p) == sap.Name+".exe" && filepath.Dir(filepath.Dir(p)) == filepath.Join(env.Root, "versions") && filepath.Clean(p) == p
 }
-func intact(p string) bool {
-	if !launchablePath(p) {
+func intact(p string) bool { return verifyFile(context.Background(), p) }
+
+type verificationKey struct{}
+
+func WithVerificationLog(ctx context.Context, record func(int64, time.Duration, bool)) context.Context {
+	return context.WithValue(ctx, verificationKey{}, record)
+}
+func verifyFile(parent context.Context, p string) bool {
+	return verifyWithStat(parent, p, os.Stat)
+}
+
+func verifyWithStat(parent context.Context, p string, statPath func(string) (os.FileInfo, error)) (ok bool) {
+	start := time.Now()
+	var n int64
+	if log, yes := parent.Value(verificationKey{}).(func(int64, time.Duration, bool)); yes {
+		defer func() { log(n, time.Since(start), ok) }()
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	if !launchablePath(p) || ctx.Err() != nil {
 		return false
 	}
-	b, err := os.ReadFile(p)
-	if err != nil || len(b) == 0 {
+	f, err := os.Open(p)
+	if err != nil {
 		return false
 	}
-	sum := sha256.Sum256(b)
-	return strings.HasSuffix(filepath.Base(filepath.Dir(p)), "-"+hex.EncodeToString(sum[:8]))
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil || !before.Mode().IsRegular() || before.Size() == 0 {
+		return false
+	}
+	sum := sha256.New()
+	buf := make([]byte, 64<<10)
+	for ctx.Err() == nil {
+		size, e := f.Read(buf)
+		if size > 0 {
+			sum.Write(buf[:size])
+			n += int64(size)
+		}
+		if e == io.EOF {
+			break
+		}
+		if e != nil || size == 0 {
+			return false
+		}
+	}
+	// Do not start another potentially blocking filesystem call after cancellation.
+	if ctx.Err() != nil || n != before.Size() {
+		return false
+	}
+	after, err := statPath(p)
+	return err == nil && ctx.Err() == nil && n == before.Size() && n == after.Size() && os.SameFile(before, after) && before.ModTime().Equal(after.ModTime()) && strings.HasSuffix(filepath.Base(filepath.Dir(p)), "-"+hex.EncodeToString(sum.Sum(nil)[:8]))
 }
 
 // Clients may launch through CreateProcess with a nil application name.
@@ -171,7 +234,7 @@ func (env Environment) load() (history, []byte, error) {
 			return nil, nil, invalid
 		}
 		for name, entries := range h {
-			if !slices.Contains(Clients, name) || len(entries) == 0 {
+			if !slices.Contains(env.clients(), name) || len(entries) == 0 {
 				return nil, nil, invalid
 			}
 			for _, p := range entries {
@@ -200,7 +263,7 @@ func (env Environment) apply(action string, clients []string, source string, pub
 	if e != nil {
 		return "", e
 	}
-	if err := snap.checkAction(action, clients); err != nil {
+	if err := snap.checkAction(context.Background(), action, clients); err != nil {
 		return "", err
 	}
 	states, raw := snap.states, snap.raw
@@ -246,9 +309,6 @@ func (env Environment) apply(action string, clients []string, source string, pub
 			}
 			unused[prev] = true
 			entries = entries[:len(entries)-1]
-			if !intact(current(entries)) {
-				return "", errors.New("旧版程序缺失、内容损坏或路径过长，请检查后再回滚")
-			}
 		case "uninstall":
 			if prev == "" {
 				continue
@@ -318,28 +378,41 @@ var missingProgram = errors.New("配置或程序异常，程序缺失。请退�
 // Clients share state and may share a binary. An unselected client could
 // still point at a version scheduled for deletion after a partial upgrade.
 type snapshot struct {
-	states history
-	raw    []byte
-	files  map[string][]byte
-	issues map[string]error
+	states   history
+	raw      []byte
+	files    map[string][]byte
+	issues   map[string]error
+	verified map[string]bool
 }
 
-func (env Environment) inspect() (snapshot, error) {
+func (env Environment) inspect() (snapshot, error) { return env.inspectContext(context.Background()) }
+func (env Environment) inspectContext(ctx context.Context) (snapshot, error) {
 	h, raw, err := env.load()
 	if err != nil {
 		return snapshot{}, recordError
 	}
-	s := snapshot{h, raw, make(map[string][]byte), make(map[string]error)}
-	for _, name := range Clients {
+	s := snapshot{h, raw, make(map[string][]byte), make(map[string]error), make(map[string]bool)}
+	for _, name := range env.clients() {
+		if ctx.Err() != nil {
+			return snapshot{}, ctx.Err()
+		}
 		b, err := read(env.Files[name])
 		s.files[name] = b
 		target := current(h[name])
+		if target != "" {
+			if _, ok := s.verified[target]; !ok {
+				s.verified[target] = verifyFile(ctx, target)
+			}
+		}
+		if ctx.Err() != nil {
+			return snapshot{}, ctx.Err()
+		}
 		// Reapplying the recorded entry in memory must leave the bytes unchanged.
 		// Without history, edit rejects orphaned or unmanaged same-name entries.
 		next, editErr := edit(name, b, target, target)
 		if err != nil || editErr != nil || !bytes.Equal(b, next) {
 			s.issues[name] = fmt.Errorf("%s: 配置或程序异常，无法核对配置与安装记录。%s", name, stopAdvice)
-		} else if target != "" && !intact(target) {
+		} else if target != "" && !s.verified[target] {
 			if _, e := os.Stat(target); os.IsNotExist(e) {
 				s.issues[name] = missingProgram
 			} else {
@@ -372,30 +445,57 @@ func (s snapshot) removedWorkBuddy() bool {
 		}
 	}
 	path := current(s.states[name])
-	return path != "" && intact(path)
+	return path != "" && s.verified[path]
 }
 
 const restoreWorkBuddy = "WorkBuddy 中缺少 SAP 智能助手。请退出 WorkBuddy，仅勾选 WorkBuddy，再点「安装 / 修复」。"
 
-func (s snapshot) checkAction(action string, names []string) error {
+func (s snapshot) checkAction(ctx context.Context, action string, names []string) error {
 	if s.removedWorkBuddy() {
 		if action == "install" && len(names) == 1 && names[0] == "workbuddy" {
 			return nil
 		}
 		return errors.New(restoreWorkBuddy)
 	}
-	return s.conflict()
+	if err := s.conflict(); err != nil {
+		return err
+	}
+	if action == "rollback" {
+		for _, name := range names {
+			history := s.states[name]
+			if len(history) < 2 {
+				return fmt.Errorf("%s 没有上一版本。如需移除首次安装，请选择卸载（uninstall）", name)
+			}
+			path := history[len(history)-2]
+			if _, ok := s.verified[path]; !ok {
+				s.verified[path] = verifyFile(ctx, path)
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !s.verified[path] {
+				return errors.New("旧版程序缺失、内容损坏或路径过长，请检查后再回滚")
+			}
+		}
+	}
+	return nil
 }
 
 func (env Environment) CheckAction(action string, names []string) error {
-	s, err := env.inspect()
+	return env.CheckActionContext(context.Background(), action, names)
+}
+func (env Environment) CheckActionContext(ctx context.Context, action string, names []string) error {
+	s, err := env.inspectContext(ctx)
 	if err != nil {
 		return err
 	}
-	return s.checkAction(action, names)
+	return s.checkAction(ctx, action, names)
 }
 
 func (s snapshot) conflict() error {
+	if err := s.issues[DesktopClient]; err != nil && err != missingProgram {
+		return err
+	}
 	for _, name := range Clients {
 		if e := s.issues[name]; e != nil && e != missingProgram {
 			return e

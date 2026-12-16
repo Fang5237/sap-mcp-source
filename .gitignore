@@ -18,6 +18,7 @@ __pycache__/
 *.zip
 .idea/
 .vscode/
+.workbuddy/
 /runtime/
 /exports/
 /local/

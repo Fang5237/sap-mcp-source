@@ -62,7 +62,7 @@ func run() (result error) {
 	} else {
 		action = os.Args[1]
 		opts := flag.NewFlagSet("setup", flag.ContinueOnError)
-		selection := opts.String("clients", "auto", "auto | all | codex,workbuddy,claude")
+		selection := opts.String("clients", "auto", "auto | all | codex,workbuddy,claude | claude-desktop")
 		opts.StringVar(&arch, "arch", arch, "386 | amd64")
 		if e = opts.Parse(os.Args[2:]); e != nil {
 			return e
@@ -76,9 +76,17 @@ func run() (result error) {
 			clients = strings.Split(*selection, ",")
 		}
 	}
+	allowed := setup.Clients
+	if len(clients) == 1 && clients[0] == setup.DesktopClient {
+		env, e = setup.Desktop()
+		if e != nil {
+			return e
+		}
+		allowed = []string{setup.DesktopClient}
+	}
 	for i, c := range clients {
 		clients[i] = strings.TrimSpace(strings.ToLower(c))
-		if !slices.Contains(setup.Clients, clients[i]) || slices.Contains(clients[:i], clients[i]) {
+		if !slices.Contains(allowed, clients[i]) || slices.Contains(clients[:i], clients[i]) {
 			return fmt.Errorf("客户端名称重复或不正确")
 		}
 	}

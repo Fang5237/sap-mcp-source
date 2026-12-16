@@ -120,9 +120,6 @@ func TestQueryWorkflow(t *testing.T) {
 	f.run("connect_existing", "{}")
 	c := f.c
 	c.readonly = func() bool { return false }
-	if e := SaveReportRules([]ReportRule{{System: "DEV", Client: "600", Code: "ZDEMO01"}}); e != nil {
-		t.Fatal(e)
-	}
 	screen := 1000
 	modeTest := ""
 	values := map[string]any{}
@@ -133,10 +130,12 @@ func TestQueryWorkflow(t *testing.T) {
 		case "FindById":
 			id := a[0].(string)
 			if id == executeReport {
-				return mockProps(Result{"Id": f.id.id + "/" + id, "Type": "GuiButton", "Text": "", "Tooltip": "Execute(F8)", "IconName": "B_EXEC"}), nil
+				return mockProps(Result{"Id": f.id.id + "/" + id, "Type": "GuiButton", "Text": "", "Tooltip": "Execute(F8)", "Changeable": true, "IconName": "B_EXEC"}), nil
 			}
 			return fake(func(mode int16, key string, p ...any) (any, error) {
 				switch key {
+				case "Changeable":
+					return true, nil
 				case "Id":
 					return f.id.id + "/" + id, nil
 				case "Type":
@@ -208,12 +207,13 @@ func TestQueryWorkflow(t *testing.T) {
 		switch scenario {
 		case "nonstandard":
 			screen = 1001
+			values["wnd[0]/usr/chkP_TEST"] = false
 			r = run("check_query_fields", Result{"fields": fields})
 			if r["code"] != "FILTER_UNAVAILABLE" || r["checks"] != nil {
 				t.Fatal(r)
 			}
 			r = run("select_checkbox", check)
-			if r["ok"] != true {
+			if r["code"] != "FILTER_UNAVAILABLE" || r["terminal"] != true || values["wnd[0]/usr/chkP_TEST"] == true {
 				t.Fatal(r)
 			}
 			continue
@@ -224,7 +224,7 @@ func TestQueryWorkflow(t *testing.T) {
 			}
 		default:
 			r = run("select_checkbox", check)
-			if (scenario == "change" && r["code"] != "QUERY_INTERRUPTED") || (scenario == "wrong-type" && r["code"] != "SCREEN_CHANGED") {
+			if (scenario == "change" && r["code"] != "QUERY_INTERRUPTED") || (scenario == "wrong-type" && r["filter_reason"] != "field_type") {
 				t.Fatal(scenario, r)
 			}
 		}

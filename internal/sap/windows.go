@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unsafe"
@@ -42,16 +43,28 @@ func integrity(pid uint32) string {
 	}
 	defer token.Close()
 	var size uint32
-	buf := make([]byte, 512)
-	if windows.GetTokenInformation(token, windows.TokenIntegrityLevel, &buf[0], uint32(len(buf)), &size) != nil {
+	// TokenIntegrityLevel starts with a pointer-aligned SID_AND_ATTRIBUTES.
+	var buf struct {
+		Label windows.SIDAndAttributes
+		Extra [512]byte
+	}
+	// Windows writes a SID pointer back into the same buffer.
+	var pin runtime.Pinner
+	pin.Pin(&buf)
+	defer pin.Unpin()
+	if windows.GetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&buf)), uint32(unsafe.Sizeof(buf)), &size) != nil {
 		return "?"
 	}
-	sid := (*windows.SIDAndAttributes)(unsafe.Pointer(&buf[0])).Sid
-	if sid == nil || !sid.IsValid() || sid.SubAuthorityCount() == 0 {
+	sid := buf.Label.Sid
+	if sid == nil || !sid.IsValid() {
 		return "?"
 	}
-	rid := sid.SubAuthority(uint32(sid.SubAuthorityCount() - 1))
-	runtime.KeepAlive(buf)
+	// Use the Windows SID string to avoid retaining pointers to subfields.
+	raw, ok := strings.CutPrefix(sid.String(), "S-1-16-")
+	rid, err := strconv.ParseUint(raw, 10, 32)
+	if !ok || err != nil {
+		return "?"
+	}
 	switch {
 	case rid >= 0x4000:
 		return "System"

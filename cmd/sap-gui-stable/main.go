@@ -18,7 +18,7 @@ import (
 func server(h *host.Host) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: sap.Name, Version: sap.Version}, &mcp.ServerOptions{
 		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Instructions: "工具授权只由当前智能体的原生权限策略处理。遵守拒绝、询问、完全允许设置，不额外索取口头确认。遇到拒绝、取消、超时或结果不确定时停止，不得改用其他工具重试。只在用户要求的业务范围内操作，不在对话中索取密码。先检查健康状态并列出连接，优先绑定已有空闲会话。结构查询优先 sap_run_query_template，检查个人设置页面结构并返回主菜单用 su3_structure。模板中断后人工核对。筛选条件先看 sap_get_selection_screen，优先 sap_set_batch_fields，查看 matched 和 empty，需要核对用 sap_check_query_fields。matched=false、partial=true、FILTER_UNAVAILABLE 或 COM_ERROR 时停止并提示核对，不回读原值或执行报表。仅在确需原值时使用 sap_read_fields 一次读取选定字段。读取长表请分页。导出只发起一次，running 用原 job_id 调用 sap_get_export_status，terminal=true 时停止后续操作，completed 时报告文件名和行数。",
+		Instructions: "工具授权只由当前智能体的原生权限策略处理。遵守拒绝、询问、完全允许设置，不额外索取口头确认。遇到拒绝、取消、超时或结果不确定时停止，不得改用其他工具重试。只在用户要求的业务范围内操作，不在对话中索取密码。先检查健康状态并列出连接，优先绑定已有空闲会话。绑定后优先 sap_inspect_context 一次查看结构和状态，避免重复检查，检查个人设置页面结构并返回主菜单用 su3_structure。模板中断后人工核对。标准筛选页须 selection_screen=true，优先 sap_set_batch_fields，查看 matched 和 empty，全部 matched=true 不再回读，确需复核用 sap_check_query_fields。matched=false、partial=true、FILTER_UNAVAILABLE 或 COM_ERROR 时停止并提示核对，遇到 filter_reason 时说明具体原因，不回读原值或执行报表。仅在确需原值时使用 sap_read_fields 一次读取选定字段。标准报表执行后直接使用返回的控件结构定位表格。读取长表请分页。导出只发起一次，running 用原 job_id 调用 sap_get_export_status，terminal=true 时停止后续操作，completed 时报告文件名和行数。",
 	})
 	for _, spec := range sap.VisibleTools() {
 		s.AddTool(&mcp.Tool{Name: spec.Name, Description: spec.Description, InputSchema: spec.Schema,

@@ -11,7 +11,7 @@ import uuid
 import zipfile
 
 import lief
-from release_version import VERSION
+from release_version import VERSION, previous_release
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
@@ -60,6 +60,13 @@ def trial_files(unsigned):
     return files
 
 
+def reference_for(directory):
+    if directory.resolve() in (DIST.resolve(), (DIST / ('员工试用-V' + VERSION)).resolve()):
+        return ROOT / 'build' / ('verification-' + VERSION) / 'unsigned'
+    reference = directory / 'unsigned'
+    return reference if reference.is_dir() else DIST
+
+
 def verify(directory, thumb, unsigned):
     original, signed = trial_files(unsigned), read_zip(directory)
     for name, data in signed.items():
@@ -79,9 +86,8 @@ def verify(directory, thumb, unsigned):
     print('PASS local trial only. Windows trust is not established by this check.')
 
 
-def build(thumb):
-    baseline = DIST / 'SAP-GUI-Stable-v1.0.0.zip'
-    require(baseline.is_file() and Path(str(baseline) + '.sha256').is_file(), 'Missing v1 baseline')
+def build(thumb, baseline):
+    require(baseline.is_file() and Path(str(baseline) + '.sha256').is_file(), 'Missing previous ZIP or adjacent checksum')
     with tempfile.TemporaryDirectory(prefix='sap-pilot-src-') as work:
         source = Path(work)
         for name in ('go.mod', 'go.sum'):
@@ -89,7 +95,7 @@ def build(thumb):
         for name in ('cmd', 'docs', 'internal', 'scripts'):
             shutil.copytree(ROOT / name, source / name,
                             ignore=shutil.ignore_patterns('*.syso', '__pycache__'))
-        subprocess.run(['pwsh', '-NoProfile', '-File', 'scripts/build.ps1'], cwd=source, check=True)
+        subprocess.run(['pwsh', '-NoProfile', '-File', 'scripts/build.ps1', '-Baseline', str(baseline)], cwd=source, check=True)
         package(thumb, source / 'dist', baseline)
 
 
@@ -128,14 +134,15 @@ def package(thumb, unsigned, baseline):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--thumbprint', required=True, type=str.lower)
+    parser.add_argument('--baseline', type=Path, default=previous_release(),
+                        help='Previous release ZIP for isolated upgrade tests')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--build', action='store_true', help='Run full unsigned build then sign a trial copy')
-    mode.add_argument('--dist', type=Path, default=DIST / 'local-pilot')
+    mode.add_argument('--dist', type=Path, default=DIST)
     args = parser.parse_args()
     if not re.fullmatch('[a-f0-9]{40}', args.thumbprint):
         parser.error('Expected a 40-character thumbprint')
     if args.build:
-        build(args.thumbprint)
+        build(args.thumbprint, args.baseline.resolve())
     else:
-        reference = args.dist / 'unsigned'
-        verify(args.dist, args.thumbprint, reference if reference.is_dir() else DIST)
+        verify(args.dist, args.thumbprint, reference_for(args.dist))

@@ -21,7 +21,7 @@ func Allowed(name string, ro bool) bool {
 		return true
 	}
 	switch name {
-	case "sap_health_check", "sap_list_instances", "sap_list_connections", "sap_connect_existing", "sap_disconnect", "sap_get_session_info", "sap_get_screen_info", "sap_read_field", "sap_read_fields", "sap_read_table", "sap_get_screen_tree", "sap_find_control", "sap_get_status_bar", "sap_get_popup", "sap_list_tables", "sap_get_selection_screen", "sap_wait_ready", "sap_get_table_summary", "sap_export_excel", "sap_get_export_status", "sap_cancel_export", "sap_list_query_templates":
+	case "sap_inspect_context", "sap_wait_for_screen", "sap_health_check", "sap_list_instances", "sap_list_connections", "sap_connect_existing", "sap_disconnect", "sap_get_session_info", "sap_get_screen_info", "sap_read_field", "sap_read_fields", "sap_read_table", "sap_get_screen_tree", "sap_find_control", "sap_get_status_bar", "sap_get_popup", "sap_list_tables", "sap_get_selection_screen", "sap_wait_ready", "sap_get_table_summary", "sap_export_excel", "sap_get_export_status", "sap_cancel_export", "sap_list_query_templates":
 		return true
 	}
 	return false
@@ -129,11 +129,17 @@ func publicResult(r Result) Result {
 			if cols, ok := v.([]string); ok {
 				out[k] = cols
 			}
-		case "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "next_offset", "scan_incomplete", "match_kind", "range_role", "required", "truncated", "popup", "ready", "job_id", "state", "rows", "failure_code", "file_name", "count", "matched", "empty", "next_action", "terminal", "reused":
+		case "selection_screen", "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "next_offset", "scan_incomplete", "match_kind", "range_role", "required", "truncated", "popup", "ready", "job_id", "state", "rows", "failure_code", "file_name", "count", "matched", "empty", "next_action", "terminal", "reused":
 			switch v.(type) {
 			case string, bool, int, int32, int64, uint32, float64, nil:
 				out[k] = v
 			}
+		}
+	}
+	if reason, ok := r["filter_reason"].(string); ok && filterMessages[reason] != "" {
+		out["filter_reason"] = reason
+		if r["code"] == "FILTER_UNAVAILABLE" {
+			out["error"] = filterMessages[reason] + "请勿自动重试。"
 		}
 	}
 	return out
@@ -188,6 +194,15 @@ func (c *controller) guarded(req Request) Result {
 		c.revision++
 		c.completed = nil
 	}
+	for _, spec := range interactions() {
+		if spec.Name == n {
+			if !spec.ReadOnly {
+				c.revision++
+				c.completed = nil
+			}
+			return c.interact(n, a)
+		}
+	}
 	for _, spec := range extensions() {
 		if spec.Name == n {
 			return c.extension(n, a)
@@ -224,10 +239,23 @@ func (c *controller) guarded(req Request) Result {
 			return Success(Result{"closed": false, "disconnected": true})
 		}
 	case "sap_set_batch_fields":
+		original, e := c.reportScreen(c.binding)
+		if e != nil {
+			return failure(e)
+		}
+		// Validate every report field before the first mutation. A mixed batch
+		// with an unavailable filter must leave the selection screen untouched.
+		for _, f := range a.fields {
+			b := args{strings: map[string]string{"field_id": f.id, "value": f.value}}
+			if r := c.reportActionOn("verify_filter", b, original); r != nil && r["ok"] != true {
+				r["partial"], r["set"], r["failed_field"] = false, Result{}, f.id
+				return r
+			}
+		}
 		done := Result{}
 		for _, f := range a.fields {
 			b := args{strings: map[string]string{"field_id": f.id, "value": f.value}}
-			if r := c.reportAction("sap_set_field", b); r != nil {
+			if r := c.reportActionOn("sap_set_field", b, original); r != nil {
 				if r["ok"] != true {
 					r["partial"] = len(done) > 0 || r["partial"] == true
 					r["set"], r["failed_field"] = done, f.id
@@ -305,7 +333,7 @@ func ToolsForMode(ro bool) []Spec {
 	return out
 }
 func Tools() []Spec {
-	specs := append(legacyTools(), extensions()...)
+	specs := append(append(legacyTools(), extensions()...), interactions()...)
 	for i := range specs {
 		s := &specs[i]
 		if s.Name == "sap_read_table" || s.Name == "sap_read_field" {

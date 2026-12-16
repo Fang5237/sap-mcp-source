@@ -1,0 +1,100 @@
+SAP 智能助手 2.0.2　｜　工具清单
+新安装可见 45 项，保留原只读设置的环境可见其中 24 项。
+工具由智能体授权。只读清单仍包含明细读取和本地导出，操作前请核对数据范围。
+通用按键、按钮、菜单和弹窗可能提交业务数据，建议设为询问。遇到拒绝、部分完成或结果不明请停止并人工核对。
+
+只读设置下也可见（24 项）
+
+sap_cancel_export
+  停止本次导出并清理临时文件
+sap_connect_existing
+  独占绑定指定已有窗口，索引来自 sap_list_connections。从 0 开始，不会自动切换到其他窗口。
+sap_disconnect
+  解除当前绑定。只关闭本服务新建且仍能确认身份的会话，手动打开的窗口保留。
+sap_export_excel
+  仅调用一次，随后用 sap_get_export_status 等待同一 job_id。completed 时报告文件名和行数并停止，禁止重复查询或导出
+sap_find_control
+  按关联标签、名称、技术路径或类型搜索，按匹配程度列出候选，不返回原文
+sap_get_export_status
+  等待原任务，running 继续等待同一编号，终态立即停止。查看本次导出进度，仅 completed 且含 file_name 表示成功，failed 时查看 failure_code
+sap_get_popup
+  检查是否有活动弹窗，不返回内容
+sap_get_screen_info
+  读取当前窗口、标题、程序、屏幕号和 SAP 状态栏消息。
+sap_get_screen_tree
+  查看活动窗口控件结构，不返回文本和值
+sap_get_selection_screen
+  列出筛选字段和复选框
+sap_get_session_info
+  获取当前系统、客户端、用户、事务码及会话号。
+sap_get_status_bar
+  查看状态消息类别和编号
+sap_get_table_summary
+  查看表格行数和技术列名
+sap_health_check
+  检查 SAP GUI 进程、权限、COM、脚本及登录状态。首次使用或连接故障时先调用。
+sap_inspect_context
+  一次获取会话、画面、状态、弹窗、筛选页识别和控件结构，不含明细。后续分页用 sap_get_screen_tree。
+sap_list_connections
+  列出系统、连接、会话和占用状态。优先选择已登录且未占用的会话。
+sap_list_instances
+  列出 SAP GUI 进程、可见窗口及权限级别。
+sap_list_query_templates
+  列出内置查询模板
+sap_list_tables
+  查找当前窗口表格
+sap_read_field
+  普通查询用 sap_check_query_fields，不要逐项读取。需多项原值用 sap_read_fields。读取字段的原始显示值，保留前导零。不能读取密码。 默认仅返回结构。明细须 include_details=true，权限由客户端决定，读表需明确选列。
+sap_read_fields
+  返回选定的多个原值，工具权限由客户端决定。普通查询请用 sap_check_query_fields。
+sap_read_table
+  读取 ALV Grid 或经典表格。先用 columns_only 获取列，再按 columns 选列、用 next_start_row 分页。会滚动表格，尽量还原位置。 默认仅返回结构。明细须 include_details=true，权限由客户端决定，读表需明确选列。
+sap_wait_for_screen
+  等待指定事务、窗口和屏幕号。不按键。默认等待 5 秒，上限 20 秒。
+sap_wait_ready
+  等待当前会话就绪
+
+仅辅助查询模式可见（21 项）
+
+sap_check_query_fields
+  一次核对标准报表的筛选条件，仅返回 matched、empty 和失败字段，不发送原值。优先使用填写结果，禁止逐项回读。
+sap_connect
+  按 SAP Logon 的完整系统描述新建连接。优先使用 sap_connect_existing。只在用户明确要求登录时调用，凭据从本地读取，勿在聊天中索取密码。
+sap_execute_transaction
+  从主菜单打开已知的纯查询报表请直接传事务码，例如 ZDEMO01。已在筛选页时保留条件。工具权限由客户端决定。仅检查 SU3 结构并返回主菜单请用 sap_run_query_template 的 su3_structure。/n 在当前窗口打开，/o 请求新窗口。切换前检查未保存内容。
+sap_filter_table
+  对 ALV 单列设置等值筛选。需指定标准筛选弹窗中的输入框路径及标题。核验失败后停止，勿重试。
+sap_handle_dialog
+  按精确标题及按钮文字处理当前模态框。可能提交数据，建议询问。核验失败后停止，勿重试。
+sap_navigate_tree
+  按节点键选择树节点。核验失败后停止，勿重试。
+sap_open_table_cell
+  双击 ALV 单元格，要求出现指定目标画面。核验失败后停止，勿重试。
+sap_press_button
+  点击指定 SAP 按钮，可能修改业务数据，遵循客户端工具权限。
+sap_run_query_template
+  辅助查询模式下检查结构，工具权限由客户端决定。SU3 请用 su3_structure，从主菜单进入并返回。流程中断请人工核对，勿自动重试。
+sap_select_checkbox
+  设置复选框选中状态。
+sap_select_dropdown
+  按技术键选择下拉项。核验失败后停止，勿重试。
+sap_select_layout
+  在已打开的布局选择弹窗中双击唯一匹配的布局行，核验主表列顺序。control_id 为弹窗表。核验失败后停止，勿重试。
+sap_select_menu
+  按精确菜单文字选择菜单并核验目标画面，可能改变业务状态，建议询问。核验失败后停止，勿重试。
+sap_select_radio
+  选中单选项。核验失败后停止，勿重试。
+sap_select_tab
+  切换页签。核验失败后停止，勿重试。
+sap_select_table_rows
+  选择 ALV 行。核验失败后停止，勿重试。
+sap_send_key
+  向当前 SAP 窗口发送按键。EXECUTE 或 F8 可执行查询，SAVE 或 Ctrl+S 可保存业务数据，遵循客户端工具权限。
+sap_set_batch_fields
+  批量填写已核实的 LOW/HIGH 筛选框，工具权限由客户端决定。依次填写多个字段，失败时停止并返回已完成字段。查看 set 中的 matched 和 empty，不要逐项读取或重试。
+sap_set_field
+  填写一个字段，已配置条件返回 matched 和 empty，无需读回。工具权限由客户端决定。
+sap_set_multi_selection
+  在已打开的多选弹窗 GuiTableControl 中填写可见空白单值行并逐行回读，保留其余行，不自动确认。control_id 为表路径。核验失败后停止，勿重试。
+sap_sort_table
+  按 ALV 技术列排序。核验失败后停止，勿重试。

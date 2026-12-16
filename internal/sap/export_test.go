@@ -91,7 +91,7 @@ func TestExportLifecycle(t *testing.T) {
 	}
 }
 func TestExtensionPolicy(t *testing.T) {
-	if len(Tools()) != 31 {
+	if len(Tools()) != 45 {
 		t.Fatal(len(Tools()))
 	}
 	seen := map[string]bool{}

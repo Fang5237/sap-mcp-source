@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import tomllib
 import zipfile
-from release_version import VERSION, distribution_parser
+from release_version import VERSION, distribution_parser, previous_release
 
 P = pathlib.Path
 parser = distribution_parser()
@@ -18,10 +18,7 @@ parser.add_argument(
 )
 options = parser.parse_args()
 archive = options.dist / f"SAP-GUI-Stable-v{VERSION}.zip"
-baseline = (
-    options.baseline
-    or P(__file__).resolve().parents[1] / "dist/SAP-GUI-Stable-v1.0.0.zip"
-)
+baseline = options.baseline or previous_release()
 if not __debug__:
     raise RuntimeError("Run without -O")
 
@@ -93,7 +90,9 @@ def check(env, single=False):
                 send(listing)
                 tools = json.loads(proc.stdout.readline())["result"]["tools"]
                 by_name = {tool["name"]: tool for tool in tools}
-                assert len(tools) == len(by_name) == 31
+                assert len(tools) == len(by_name) == 45
+                assert set(by_name) == documented, (set(by_name) ^ documented)
+                assert all(name.removeprefix("mcp__sap-gui-stable__") in by_name for name in permission_names)
                 for tool in tools:
                     assert not any(x in tool["description"] for x in (
                         "免确认", "逐次确认", "本机确认", "本地确认", "弹窗确认", "逐项确认"
@@ -267,7 +266,7 @@ def check(env, single=False):
     assert one == apply("rollback")
     apply("uninstall")
     if options.baseline is None and not baseline.exists():
-        print("SKIP v1 upgrade and rollback: no baseline ZIP, supply --baseline")
+        print("SKIP upgrade and rollback: no baseline ZIP, supply --baseline")
         return
     assert (
         hashlib.sha256(baseline.read_bytes()).hexdigest()
@@ -398,7 +397,7 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
                 "第一次使用请看这里.html",
                 "常见问题与故障排查.html",
                 "数据保护与操作确认说明.html",
-                "报表查询规则.png",
+                "工具清单.txt",
                 "THIRD-PARTY.txt",
                 "bin/windows-386/sap-gui-stable.exe",
                 "bin/windows-amd64/sap-gui-stable.exe",
@@ -418,10 +417,14 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
                 for link in re.findall(r'(?:src|href)="([^"#?]+)', html):
                     if ":" not in link:
                         assert link in expected, (name, link)
+        catalog = z.read("工具清单.txt").decode("utf-8-sig").splitlines()
+        documented = {line for line in catalog if line.startswith("sap_")}
+        assert len(documented) == 45
+        assert "报表查询规则.png" not in expected
         guide = chr(10).join(z.read("智能体权限设置.txt").decode("utf-8-sig").splitlines())
         rules = json.JSONDecoder().raw_decode(guide[guide.index("{"):])[0]["permissions"]
-        names = rules["ask"] + rules["allow"] + rules["deny"]
-        assert len(names) == len(set(names)) and not any("*" in name for name in names)
+        permission_names = rules["ask"] + rules["allow"] + rules["deny"]
+        assert len(permission_names) == len(set(permission_names)) and not any("*" in name for name in permission_names)
         example = guide[guide.index("[mcp_servers."):].split("\n\nprompt ", 1)[0]
         tools = tomllib.loads(example)["mcp_servers"]["sap-gui-stable"]["tools"]
         for tool in ("sap_send_key", "sap_press_button"):
@@ -480,6 +483,29 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
     profile = P(d).joinpath(*(["财务中心 共享办公 & 测试"] * 19))
     assert len(str(profile)) > 260
     check(env)
+    with tempfile.TemporaryDirectory(dir=d) as desktop_home:
+        home = P(desktop_home)
+        isolated = dict(env, **dict.fromkeys(('APPDATA','LOCALAPPDATA','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','CODEX_HOME'), desktop_home))
+        config = home/'Claude/claude_desktop_config.json'
+        config.parent.mkdir()
+        config.write_text('{"preferences":{"keep":true}}', 'utf8')
+        def desktop(action, *args):
+            result = subprocess.run([setup, action, '-clients', 'claude-desktop', *args],
+                                    env=isolated, capture_output=True, check=True, timeout=30)
+            data = json.loads(config.read_bytes())
+            assert data['preferences']['keep'] and not (home/'.claude.json').exists()
+            entry = data.get('mcpServers', {}).get('sap-gui-stable')
+            if entry:
+                assert entry['args'] == ['serve'] and P(entry['command']).is_file()
+                assert '配置正常' in result.stdout.decode()
+            return entry
+        assert not desktop('status')
+        first = desktop('install', '-arch','386')
+        assert first and desktop('status') == first
+        second = desktop('install','-arch','amd64')
+        assert second and first != second and desktop('rollback') == first
+        assert not desktop('uninstall') and not desktop('status')
+        print('PASS Claude Desktop isolated configuration lifecycle')
     with tempfile.TemporaryDirectory(dir=extended(d)) as temp:
         profile = P(d) / P(temp).name / profile.relative_to(d)
         isolated = dict(

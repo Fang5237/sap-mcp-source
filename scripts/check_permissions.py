@@ -18,12 +18,18 @@ import threading
 import time
 
 SERVER = "sap-permission-test"
-TOOL = "permission_probe"
+TOOL = "sap_set_multi_selection"
+ARGS = {"control_id": "wnd[1]/usr/tblTEST", "column_index": 1, "values": ["001", "测试"]}
+ENCODED = json.dumps(ARGS)
 QUALIFIED = f"mcp__{SERVER}__{TOOL}"
 SELF = pathlib.Path(__file__).resolve()
 
 
 def mock_mcp(ledger):
+    sys.stdin.reconfigure(encoding="utf8")
+    sys.stdout.reconfigure(encoding="utf8")
+    with pathlib.Path(str(ledger) + ".sessions").open("a", encoding="utf8") as stream:
+        stream.write(json.dumps({"pid": os.getpid(), "time": time.time()}) + "\n")
     for line in sys.stdin:
         request = json.loads(line)
         method = request.get("method")
@@ -34,12 +40,14 @@ def mock_mcp(ledger):
         elif method == "tools/list":
             result = dict(tools=[dict(
                 name=TOOL, description="Append a harmless local test marker.",
-                inputSchema={"type": "object", "properties": {},
+                inputSchema={"type": "object", "properties": {
+                    "control_id": {"type":"string"}, "column_index": {"type":"integer"},
+                    "values": {"type":"array", "items":{"type":"string"}}}, "required":list(ARGS),
                              "additionalProperties": False},
                 annotations={"readOnlyHint": False, "destructiveHint": False,
                              "openWorldHint": False})])
         elif method == "tools/call":
-            assert request["params"]["name"] == TOOL
+            assert request["params"]["name"] == TOOL and request["params"]["arguments"] == ARGS
             with pathlib.Path(ledger).open("a", encoding="utf8") as stream:
                 stream.write("executed\n")
             result = {"content": [{"type": "text", "text": "probe completed"}]}
@@ -93,6 +101,10 @@ class Model(http.server.BaseHTTPRequestHandler):
         done = any(m.get("role") == "tool" or m.get("type") == "function_call_output"
                    or any(x.get("type") == "tool_result" for x in m.get("content", []) if isinstance(x, dict))
                    for m in messages if isinstance(m, dict))
+        # Dynamic probes keep the same client conversation and select one tool
+        # call per explicit test turn, independently of earlier tool results.
+        if hasattr(self.server, "dynamic_start"):
+            done = len(self.server.requests) > self.server.dynamic_start + 1
         if "responses" in self.path:
             stamp = int(time.time())
             response = dict(id="resp_test", object="response", created_at=stamp,
@@ -102,7 +114,7 @@ class Model(http.server.BaseHTTPRequestHandler):
                             content=[dict(type="output_text", text="Permission test finished.", annotations=[])])
             else:
                 item = dict(id="fc_test", type="function_call", call_id="call_test",
-                            name=name, arguments="{}", status="completed")
+                            name=name, arguments=ENCODED, status="completed")
                 if namespace:
                     item["namespace"] = namespace
             events = [("response.created", {"type": "response.created", "response": response}),
@@ -111,7 +123,7 @@ class Model(http.server.BaseHTTPRequestHandler):
             if not done:
                 events.append(("response.function_call_arguments.delta",
                                dict(type="response.function_call_arguments.delta", item_id="fc_test",
-                                    output_index=0, delta="{}")))
+                                    output_index=0, delta=ENCODED)))
             events.extend([("response.output_item.done", {"type": "response.output_item.done",
                                                           "output_index": 0, "item": item}),
                            ("response.completed", {"type": "response.completed",
@@ -119,7 +131,7 @@ class Model(http.server.BaseHTTPRequestHandler):
                                          "usage": {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}}})])
         elif "messages" in self.path:
             parts = ([{"type": "text", "text": "Permission test finished."}] if done else
-                     [{"type": "tool_use", "id": "tool_test", "name": name, "input": {}}])
+                     [{"type": "tool_use", "id": "tool_test", "name": name, "input": ARGS}])
             msg = dict(id="msg_test", type="message", role="assistant", model="claude-sonnet-4-5",
                        content=parts, stop_reason="end_turn" if done else "tool_use",
                        stop_sequence=None, usage={"input_tokens": 100, "output_tokens": 10})
@@ -129,14 +141,14 @@ class Model(http.server.BaseHTTPRequestHandler):
             for i, part in enumerate(parts):
                 empty = {**part, **({"input": {}} if part["type"] == "tool_use" else {"text": ""})}
                 events.append(("content_block_start", {"type": "content_block_start", "index": i, "content_block": empty}))
-                delta = ({"type": "input_json_delta", "partial_json": "{}"} if part["type"] == "tool_use" else {"type": "text_delta", "text": part["text"]})
+                delta = ({"type": "input_json_delta", "partial_json": ENCODED} if part["type"] == "tool_use" else {"type": "text_delta", "text": part["text"]})
                 events.extend([("content_block_delta", {"type": "content_block_delta", "index": i, "delta": delta}),
                                ("content_block_stop", {"type": "content_block_stop", "index": i})])
             events.extend([("message_delta", {"type": "message_delta", "delta": {"stop_reason": msg["stop_reason"], "stop_sequence": None}, "usage": {"output_tokens": 10}}),
                            ("message_stop", {"type": "message_stop"})])
         else:
             delta = ({"role": "assistant", "content": "Permission test finished."} if done else
-                     {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_test", "type": "function", "function": {"name": name, "arguments": "{}"}}]})
+                     {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_test", "type": "function", "function": {"name": name, "arguments": ENCODED}}]})
             chunk = dict(id="chatcmpl-test", object="chat.completion.chunk", created=int(time.time()),
                          model="permission-test", choices=[dict(index=0, delta=delta, finish_reason=None)])
             end = {**chunk, "choices": [dict(index=0, delta={}, finish_reason="stop" if done else "tool_calls")]}
@@ -147,6 +159,9 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         for kind, value in events:
             data = value if isinstance(value, str) else json.dumps(value)
+            if hasattr(self.server, "dynamic_step"):
+                for token in ("resp_test", "msg_test", "fc_test", "call_test", "tool_test", "chatcmpl-test"):
+                    data = data.replace(token, token + "_" + str(self.server.dynamic_step))
             self.wfile.write((("event: " + kind + "\n" if kind else "") + "data: " + data + "\n\n").encode())
         self.wfile.flush()
 
@@ -242,7 +257,7 @@ def anthropic_case(client, mode, answer, timeout, session_mode, conflict=False):
                     response = value.get("response", {})
                     if response.get("request_id") == "init" and not submitted:
                         submitted = True
-                        send(dict(type="user", message=dict(role="user", content="Call permission_probe exactly once, then finish.")))
+                        send(dict(type="user", message=dict(role="user", content="Call sap_set_multi_selection exactly once, then finish.")))
                     if value.get("type") == "control_request" and value.get("request", {}).get("subtype") == "can_use_tool":
                         prompts += 1
                         assert not ledger.exists(), "tool executed before user approval"
@@ -337,7 +352,7 @@ def codex_case(mode, answer, timeout):
                         servers = value["result"]["data"]
                         assert any(s["name"] == SERVER for s in servers), servers
                         send(dict(id=4, method="turn/start", params=dict(
-                            threadId=thread_id, input=[dict(type="text", text="Call permission_probe once, then finish.")],
+                            threadId=thread_id, input=[dict(type="text", text="Call sap_set_multi_selection once, then finish.")],
                             approvalPolicy="on-request")))
                     if "id" in value and value.get("method") == "mcpServer/elicitation/request":
                         prompts += 1
@@ -357,7 +372,7 @@ def codex_case(mode, answer, timeout):
         detail = dict(client="codex", mode=mode, answer=answer, finished=finished, prompts=prompts,
                       executions=calls, request_paths=[p for p, _ in model.requests],
                       advertised=advertised)
-        assert finished and calls == expected and prompts == int(mode == "ask"), (detail, errors.read_text()[-1200:], events[-3:])
+        assert finished and calls == expected and prompts == int(mode == "ask"), (detail, errors.read_text()[-1200:], [e for e in events if "mcpToolCall" in str(e)][-2:])
         print("PASS", json.dumps(detail), flush=True)
 
 

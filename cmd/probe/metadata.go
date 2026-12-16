@@ -142,7 +142,7 @@ func runMetadata(paths []string, system, client string) error {
 			return errors.New("unexpected service version")
 		}
 		list, e := session.ListTools(ctx, nil)
-		if e != nil || len(list.Tools) != 22 {
+		if e != nil || len(list.Tools) != 24 {
 			return errors.New("expected read-only service")
 		}
 		seen := map[string]bool{}

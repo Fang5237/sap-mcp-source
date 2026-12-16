@@ -42,30 +42,17 @@ func highContrast() bool {
 	return !win.SystemParametersInfo(win.SPI_GETHIGHCONTRAST, hc.CbSize, unsafe.Pointer(&hc), 0) || hc.DwFlags&win.HCF_HIGHCONTRASTON != 0
 }
 
-var reportLists = map[win.HWND]*reportRows{}
-
-func drawControl(hwnd win.HWND, msg uint32, w uintptr, l unsafe.Pointer, id, data uintptr) uintptr {
-	if rows := reportLists[hwnd]; rows != nil && !highContrast() {
-		switch msg {
-		case win.WM_PAINT:
-			var ps win.PAINTSTRUCT
-			dc := win.BeginPaint(hwnd, &ps)
-			defer win.EndPaint(hwnd, &ps)
-			rows.render(dc)
-			return 0
-		case win.WM_PRINTCLIENT:
-			rows.render(win.HDC(w))
-			return 0
-		}
-	}
-	if msg == win.WM_NOTIFY && l != nil {
-		d := (*win.NMCUSTOMDRAW)(l)
+func drawControl(hwnd win.HWND, msg uint32, w, l, id, data uintptr) uintptr {
+	if msg == win.WM_NOTIFY && l != 0 {
+		// LPARAM is an integer for messages such as WM_PRINTCLIENT. Only
+		// WM_NOTIFY borrows a native pointer for the duration of this callback.
+		d := *(**win.NMCUSTOMDRAW)(unsafe.Pointer(&l))
 		if b := buttons[d.Hdr.HwndFrom]; b != nil && d.Hdr.Code == ^uint32(11) && d.DwDrawStage == win.CDDS_PREPAINT && !highContrast() {
 			paintAction(b, d)
 			return win.CDRF_SKIPDEFAULT
 		}
 	}
-	result, _, _ := nextProc.Call(uintptr(hwnd), uintptr(msg), w, uintptr(l))
+	result, _, _ := nextProc.Call(uintptr(hwnd), uintptr(msg), w, l)
 	return result
 }
 func paintAction(b *walk.PushButton, d *win.NMCUSTOMDRAW) {
@@ -81,7 +68,7 @@ func paintAction(b *walk.PushButton, d *win.NMCUSTOMDRAW) {
 		bg = rgb(214, 230, 250)
 	}
 	switch title {
-	case "安装 / 修复", "添加当前报表", "报表查询规则":
+	case "安装 / 修复":
 		bg = rgb(225, 239, 255)
 		if hot {
 			bg = rgb(210, 231, 255)
@@ -139,79 +126,5 @@ func paintAction(b *walk.PushButton, d *win.NMCUSTOMDRAW) {
 		r.Bottom -= 3
 		r.Right -= 3
 		win.DrawFocusRect(dc, &r)
-	}
-}
-
-// Each row retains its full plain text in the native list for accessibility.
-type reportRows struct {
-	dpi    int
-	list   **walk.ListBox
-	values [][3]string
-}
-
-func (r *reportRows) render(dc win.HDC) {
-	l := *r.list
-	save := win.SaveDC(dc)
-	defer win.RestoreDC(dc, save)
-	var area win.RECT
-	win.GetClientRect(l.Handle(), &area)
-	win.SelectObject(dc, win.GetStockObject(win.DC_BRUSH))
-	win.SelectObject(dc, win.GetStockObject(win.DC_PEN))
-	brushColor.Call(uintptr(dc), 0xffffff)
-	penColor.Call(uintptr(dc), 0xffffff)
-	win.RoundRect(dc, area.Left, area.Top, area.Right, area.Bottom, 1, 1)
-	start := int(l.SendMessage(win.LB_GETTOPINDEX, 0, 0))
-	selected := l.CurrentIndex()
-	for i := start; i >= 0 && i < len(r.values); i++ {
-		var rect win.RECT
-		if int(l.SendMessage(win.LB_GETITEMRECT, uintptr(i), uintptr(unsafe.Pointer(&rect)))) < 0 || rect.Top >= area.Bottom {
-			break
-		}
-		r.paint(dc, rect, i, selected == i)
-	}
-}
-func (r *reportRows) attach() {
-	h := (*r.list).Handle()
-	reportLists[h] = r
-	(*r.list).Disposing().Attach(func() { delete(reportLists, h) })
-	subclass.Call(uintptr(h), buttonProc, 1, 0)
-	(*r.list).SendMessage(win.LB_SETITEMHEIGHT, 0, uintptr(walk.IntFrom96DPI(36, r.dpi)))
-}
-func (r *reportRows) paint(dc win.HDC, rect win.RECT, i int, selected bool) {
-	l := *r.list
-	save := win.SaveDC(dc)
-	defer win.RestoreDC(dc, save)
-	bg, fg := walk.RGB(255, 255, 255), walk.RGB(46, 64, 88)
-
-	if selected {
-		bg = walk.RGB(230, 242, 255)
-	}
-	win.SelectObject(dc, win.GetStockObject(win.DC_BRUSH))
-	win.SelectObject(dc, win.GetStockObject(win.DC_PEN))
-	brushColor.Call(uintptr(dc), uintptr(bg))
-	penColor.Call(uintptr(dc), uintptr(bg))
-	win.RoundRect(dc, rect.Left, rect.Top, rect.Right, rect.Bottom, 1, 1)
-	win.SelectObject(dc, win.HGDIOBJ(win.SendMessage(l.Handle(), win.WM_GETFONT, 0, 0)))
-	win.SetBkMode(dc, win.TRANSPARENT)
-	margin := int32(l.IntFrom96DPI(12))
-	width := rect.Right - rect.Left - margin*2
-	x := rect.Left + margin
-	for col, v := range r.values[i] {
-		w := []int32{width / 6, width / 2, width - width/6 - width/2}[col]
-		color := fg
-		if col == 0 {
-			color = walk.RGB(15, 110, 97)
-			if v == "已停用" {
-				color = walk.RGB(97, 109, 128)
-			}
-		}
-		win.SetTextColor(dc, win.COLORREF(color))
-		text, _ := syscall.UTF16PtrFromString(v)
-		bounds := win.RECT{Left: x, Top: rect.Top, Right: x + w - margin/2, Bottom: rect.Bottom}
-		win.DrawTextEx(dc, text, -1, &bounds, win.DT_VCENTER|win.DT_SINGLELINE|win.DT_END_ELLIPSIS|win.DT_NOPREFIX, nil)
-		x += w
-	}
-	if selected && l.Focused() {
-		win.DrawFocusRect(dc, &rect)
 	}
 }

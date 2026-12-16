@@ -16,8 +16,9 @@ import (
 	"time"
 )
 
-func (env Environment) Summary() string {
-	snap, e := env.inspect()
+func (env Environment) Summary() string { return env.SummaryContext(context.Background()) }
+func (env Environment) SummaryContext(ctx context.Context) string {
+	snap, e := env.inspectContext(ctx)
 	if e != nil {
 		return e.Error()
 	}
@@ -62,7 +63,7 @@ func (env Environment) checkClients(ctx context.Context, names []string, live bo
 	if len(names) == 0 {
 		return "请先选择客户端。"
 	}
-	snap, err := env.inspect()
+	snap, err := env.inspectContext(ctx)
 	if err != nil {
 		return err.Error()
 	}
@@ -124,18 +125,20 @@ func (env Environment) checkClients(ctx context.Context, names []string, live bo
 }
 func Probe(ctx context.Context, path string, live bool) (string, error) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	child := exec.CommandContext(ctx, path, "serve")
 	child.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	child.Dir = os.TempDir()
 	cli := mcp.NewClient(&mcp.Implementation{Name: "SAP-local-test", Version: sap.Version}, nil)
-	s, e := cli.Connect(ctx, &mcp.CommandTransport{Command: child}, nil)
+	initCtx, finish := context.WithTimeout(ctx, 15*time.Second)
+	defer finish()
+	s, e := cli.Connect(initCtx, &mcp.CommandTransport{Command: child}, nil)
 	if e != nil {
 		return "", fmt.Errorf("启动失败，请核对位数及程序文件")
 	}
 	defer s.Close()
-	list, e := s.ListTools(ctx, nil)
+	list, e := s.ListTools(initCtx, nil)
 	if e != nil {
 		return "", fmt.Errorf("无法获取工具清单")
 	}

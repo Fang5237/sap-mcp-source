@@ -14,12 +14,16 @@
 }
 
 function Assert-ReleaseSignature {
-    param($Signature, [string]$Thumbprint, [bool]$RequireTimestamp)
-    if ($null -eq $Signature -or $Signature.Status -ne 'Valid' -or
+    param($Signature, [string]$Thumbprint, [bool]$RequireTimestamp, [string]$Path)
+    if ($null -eq $Signature -or $Signature.Status -notin @('Valid','NotTrusted','UnknownError') -or
         $Signature.SignatureType -ne 'Authenticode' -or
         $Signature.SignerCertificate.Thumbprint -ne $Thumbprint -or
         ($RequireTimestamp -and $null -eq $Signature.TimeStamperCertificate)) {
         throw 'Release signature verification failed'
+    }
+    if ($Signature.Status -ne 'Valid') {
+        & python (Join-Path $PSScriptRoot 'verify_pe.py') $Path $Thumbprint
+        if ($LASTEXITCODE) { throw 'Release signature verification failed' }
     }
 }
 
@@ -29,11 +33,12 @@ function Invoke-ReleaseSigning {
     if ($TimestampServer) { $options.TimestampServer = $TimestampServer }
     foreach ($path in $Paths) {
         $result = Set-AuthenticodeSignature -LiteralPath $path @options
-        if ($result.Status -ne 'Valid') { throw 'Release signing failed' }
+        if ($result.Status -ne 'Valid' -and ($result.Status -notin @('NotTrusted','UnknownError') -or
+            $result.SignerCertificate.Thumbprint -ne $Certificate.Thumbprint)) { throw 'Release signing failed' }
     }
     foreach ($path in $Paths) {
         $signature = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop
-        Assert-ReleaseSignature $signature $Certificate.Thumbprint ([bool]$TimestampServer)
+        Assert-ReleaseSignature $signature $Certificate.Thumbprint ([bool]$TimestampServer) $path
     }
 }
 

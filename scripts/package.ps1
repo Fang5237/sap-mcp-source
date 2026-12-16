@@ -68,7 +68,7 @@ try {
                         throw "Archived executable changed: $member"
                     }
                     $signature = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop
-                    Assert-ReleaseSignature $signature $Certificate.Thumbprint ([bool]$TimestampServer)
+                    Assert-ReleaseSignature $signature $Certificate.Thumbprint ([bool]$TimestampServer) $path
                 } finally {
                     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
                 }

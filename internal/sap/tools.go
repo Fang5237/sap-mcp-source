@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "2.0.0-rc.3"
+const Version = "2.0.2"
 const Name = "sap-gui-stable"
 
 type Result = map[string]any
@@ -57,7 +57,7 @@ func legacyTools() []Spec {
 		tool("disconnect", "解除当前绑定。只关闭本服务新建且仍能确认身份的会话，手动打开的窗口保留。", false, true, nil),
 		tool("get_session_info", "获取当前系统、客户端、用户、事务码及会话号。", true, false, nil),
 		tool("get_screen_info", "读取当前窗口、标题、程序、屏幕号和 SAP 状态栏消息。", true, false, nil),
-		tool("execute_transaction", "从主菜单打开已启用的纯查询报表请直接传事务码，例如 ZDEMO01。已在筛选页时保留条件。工具权限由客户端决定。仅检查 SU3 结构并返回主菜单请用 sap_run_query_template 的 su3_structure。/n 在当前窗口打开，/o 请求新窗口。切换前检查未保存内容。", false, true, Result{"tcode": str("事务码或 SAP 命令")}, "tcode"),
+		tool("execute_transaction", "从主菜单打开已知的纯查询报表请直接传事务码，例如 ZDEMO01。已在筛选页时保留条件。工具权限由客户端决定。仅检查 SU3 结构并返回主菜单请用 sap_run_query_template 的 su3_structure。/n 在当前窗口打开，/o 请求新窗口。切换前检查未保存内容。", false, true, Result{"tcode": str("事务码或 SAP 命令")}, "tcode"),
 		tool("send_key", "向当前 SAP 窗口发送按键。EXECUTE 或 F8 可执行查询，SAVE 或 Ctrl+S 可保存业务数据，遵循客户端工具权限。", false, true, Result{"key": str("按键名称或 VKey 数字字符串"), "window": property("string", "目标窗口", "wnd[0]")}, "key"),
 		tool("read_field", "普通查询用 sap_check_query_fields，不要逐项读取。需多项原值用 sap_read_fields。读取字段的原始显示值，保留前导零。不能读取密码。", true, false, Result{"field_id": str("字段路径，例如 wnd[0]/usr/ctxtMATNR")}, "field_id"),
 		tool("set_field", "填写一个字段，已配置条件返回 matched 和 empty，无需读回。工具权限由客户端决定。", false, false, Result{"field_id": str("字段路径"), "value": str("目标文本，保留前导零")}, "field_id", "value"),
@@ -225,7 +225,7 @@ func parse(req Request) (args, error) {
 		return a, err
 	}
 	for _, k := range required {
-		if !present[k] || (k != "field_ids" && k != "fields" && k != "value" && strings.TrimSpace(a.s(k)) == "") {
+		if !present[k] || (props[k].(Result)["type"] == "string" && k != "value" && strings.TrimSpace(a.s(k)) == "") {
 			return a, invalid("缺少有效的 " + k + " 参数。")
 		}
 	}
