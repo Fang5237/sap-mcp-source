@@ -8,11 +8,7 @@ VERSION, = re.findall(r'^const Version = "([0-9a-zA-Z.-]+)"$', source.read_text(
 
 
 def previous_release():
-    root = source.parents[2]
-    baseline = root / 'build' / 'v202-baseline' / 'SAP-GUI-Stable-v2.0.1.zip'
-    if baseline.is_file():
-        return baseline
-    return root / 'dist' / '员工试用-V2.0.1' / 'SAP-GUI-Stable-v2.0.1.zip'
+    return source.parents[2] / 'build' / 'v203-baseline' / 'SAP-GUI-Stable-v2.0.2.zip'
 
 
 def distribution_parser():

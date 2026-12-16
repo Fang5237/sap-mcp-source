@@ -38,7 +38,7 @@ func TestProcessLease(t *testing.T) {
 	}
 }
 func TestInteractiveTools(t *testing.T) {
-	if len(Tools()) != 45 || len(ToolsForMode(true)) != 24 {
+	if len(Tools()) != 45 {
 		t.Fatal("inventory")
 	}
 	for _, spec := range interactions() {
@@ -46,8 +46,6 @@ func TestInteractiveTools(t *testing.T) {
 			t.Setenv("LOCALAPPDATA", t.TempDir())
 			f := fixtureSAP(t)
 			c := f.c
-			ro := false
-			c.readonly = func() bool { return ro }
 			if f.run("connect_existing", "{}")["ok"] != true {
 				t.Fatal("connect")
 			}
@@ -244,12 +242,7 @@ func TestInteractiveTools(t *testing.T) {
 				}
 				args["label"] = "OK"
 			}
-			ro = true
 			if !spec.ReadOnly {
-				if r := run(); r["code"] != "READ_ONLY" || effects != 0 {
-					t.Fatal(r)
-				}
-				ro = false
 				broken = true
 				if n == "set_multi_selection" {
 					cells[1]["Text"] = "existing"
@@ -337,7 +330,6 @@ func TestInteractionSelectionChanged(t *testing.T) {
 	for _, tc := range []string{"success", "selection not applied", "screen changed"} {
 		t.Run(tc, func(t *testing.T) {
 			f := fixtureSAP(t)
-			f.c.readonly = func() bool { return false }
 			if r := f.run("connect_existing", "{}"); r["ok"] != true {
 				t.Fatal(r)
 			}
@@ -385,37 +377,6 @@ func TestInteractionSelectionChanged(t *testing.T) {
 	}
 }
 
-func TestInteractionModeChangeBeforeEffect(t *testing.T) {
-	f := fixtureSAP(t)
-	locked, effects := false, 0
-	f.c.readonly = func() bool { return locked }
-	if r := f.run("connect_existing", "{}"); r["ok"] != true {
-		t.Fatal(r)
-	}
-	const id = "wnd[0]/usr/combo"
-	x := fake(func(m int16, k string, p ...any) (any, error) {
-		if m == set {
-			effects++
-		}
-		if k == "Id" {
-			locked = true
-			return f.id.id + "/" + id, nil
-		}
-		return mockProps(Result{"Type": "GuiComboBox", "Key": ""}).invoke(m, k, p...)
-	})
-	f.c.binding.sess = fake(func(m int16, k string, p ...any) (any, error) {
-		if k == "FindById" && p[0] == id {
-			return x, nil
-		}
-		return f.invoke(m, k, p...)
-	})
-	raw, _ := json.Marshal(Result{"control_id": id, "option_key": "X"})
-	r := f.c.secure(Request{"sap_select_dropdown", raw})
-	if r["code"] != "SCREEN_CHANGED" || r["next_action"] != "stop" || effects != 0 {
-		t.Fatal(r, effects)
-	}
-}
-
 func TestInteractionNestedDialog(t *testing.T) {
 	for _, tc := range []struct {
 		name, typ string
@@ -429,7 +390,6 @@ func TestInteractionNestedDialog(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fixtureSAP(t)
-			f.c.readonly = func() bool { return false }
 			if r := f.run("connect_existing", "{}"); r["ok"] != true {
 				t.Fatal(r)
 			}
@@ -487,7 +447,6 @@ func TestInteractionWaitStops(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fixtureSAP(t)
-			f.c.readonly = func() bool { return true }
 			if r := f.run("connect_existing", "{}"); r["ok"] != true {
 				t.Fatal(r)
 			}
@@ -518,7 +477,6 @@ func TestInteractionWaitStops(t *testing.T) {
 
 func TestInteractionFilterScreenChange(t *testing.T) {
 	f := fixtureSAP(t)
-	f.c.readonly = func() bool { return false }
 	if r := f.run("connect_existing", "{}"); r["ok"] != true {
 		t.Fatal(r)
 	}

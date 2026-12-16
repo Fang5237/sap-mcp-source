@@ -168,7 +168,7 @@ func (c *controller) interact(n string, a args) Result {
 	defer x.release()
 	valid := func() bool {
 		p, e := c.reportScreen(b)
-		return e == nil && samePage(before, p) && text(x, "Id") == b.id.id+"/"+strings.TrimPrefix(id, b.id.id+"/") && !c.locked()
+		return e == nil && samePage(before, p) && text(x, "Id") == b.id.id+"/"+strings.TrimPrefix(id, b.id.id+"/")
 	}
 	if !valid() {
 		return Failure("SCREEN_CHANGED", "画面变化")

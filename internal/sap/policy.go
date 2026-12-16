@@ -9,31 +9,6 @@ import (
 )
 
 func Home() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "SAPGUIStable") }
-func ReadOnly() bool {
-	if !filepath.IsAbs(Home()) {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(Home(), "readonly"))
-	return !os.IsNotExist(err)
-}
-func Allowed(name string, ro bool) bool {
-	if !ro {
-		return true
-	}
-	switch name {
-	case "sap_inspect_context", "sap_wait_for_screen", "sap_health_check", "sap_list_instances", "sap_list_connections", "sap_connect_existing", "sap_disconnect", "sap_get_session_info", "sap_get_screen_info", "sap_read_field", "sap_read_fields", "sap_read_table", "sap_get_screen_tree", "sap_find_control", "sap_get_status_bar", "sap_get_popup", "sap_list_tables", "sap_get_selection_screen", "sap_wait_ready", "sap_get_table_summary", "sap_export_excel", "sap_get_export_status", "sap_cancel_export", "sap_list_query_templates":
-		return true
-	}
-	return false
-}
-func (c *controller) locked() bool {
-	if c.readonly != nil {
-		return c.readonly()
-	}
-	return ReadOnly()
-}
-
-func blocked() Result { return Failure("READ_ONLY", "当前为只读模式，已阻止操作。") }
 func (c *controller) fingerprint() (string, error) {
 	if e := c.check(); e != nil {
 		return "", e
@@ -49,9 +24,6 @@ func (c *controller) fingerprint() (string, error) {
 // checkAction validates the local state after the MCP client has decided whether
 // to dispatch this call. Client permission decisions are not inferred or cached.
 func (c *controller) checkAction(name string) Result {
-	if !Allowed(name, c.locked()) || name == "sap_disconnect" && c.locked() {
-		return blocked()
-	}
 	c.reason = operationReason(name)
 	if name == "sap_connect" {
 		return nil
@@ -60,15 +32,9 @@ func (c *controller) checkAction(name string) Result {
 	if e != nil {
 		return failure(e)
 	}
-	if !Allowed(name, c.locked()) || name == "sap_disconnect" && c.locked() {
-		return blocked()
-	}
 	after, e := c.fingerprint()
 	if e != nil {
 		return failure(e)
-	}
-	if !Allowed(name, c.locked()) || name == "sap_disconnect" && c.locked() {
-		return blocked()
 	}
 	if before != after {
 		return Failure("SCREEN_CHANGED", "画面已变化，已停止操作。")
@@ -178,9 +144,6 @@ func (c *controller) guarded(req Request) Result {
 	if e != nil {
 		return failure(e)
 	}
-	if !Allowed(n, c.locked()) {
-		return blocked()
-	}
 	if c.job != nil && c.job.state == "running" && n != "sap_get_export_status" && n != "sap_cancel_export" {
 		if n == "sap_export_excel" && c.job.key == exportKey(a, ExportDir(), c.revision) {
 			r := c.jobStatus(c.job.id, false)
@@ -233,10 +196,6 @@ func (c *controller) guarded(req Request) Result {
 	case "sap_disconnect":
 		if c.binding == nil || !c.binding.owned {
 			return c.execute(req)
-		}
-		if c.locked() {
-			c.drop()
-			return Success(Result{"closed": false, "disconnected": true})
 		}
 	case "sap_set_batch_fields":
 		original, e := c.reportScreen(c.binding)
@@ -317,20 +276,6 @@ func (c *controller) guarded(req Request) Result {
 		}
 	}
 	return c.executeParsed(n, a)
-}
-func VisibleTools() []Spec {
-	return ToolsForMode(ReadOnly())
-}
-
-// ToolsForMode keeps a diagnostic snapshot consistent if the local mode changes.
-func ToolsForMode(ro bool) []Spec {
-	out := []Spec{}
-	for _, s := range Tools() {
-		if Allowed(s.Name, ro) {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 func Tools() []Spec {
 	specs := append(append(legacyTools(), extensions()...), interactions()...)

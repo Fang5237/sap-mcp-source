@@ -228,7 +228,6 @@ func TestOrderedBatchAndNoWriteReplay(t *testing.T) {
 	if r = f.run("execute_transaction", "{\"tcode\":\"ZZZ\"}"); r["ok"] != false || len(f.log) != 3 {
 		t.Fatal("transaction replayed")
 	}
-	f.c.readonly = func() bool { return false }
 	if r = f.c.secure(Request{"sap_press_button", json.RawMessage(`{"button_id":"B"}`)}); r["ok"] != false || len(f.log) != 4 {
 		t.Fatal("button replayed")
 	}

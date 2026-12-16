@@ -154,7 +154,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         children = []
         gui.EnumChildWindows(dialog, owned, children)
         message = " ".join(edit_text(h) for h in children)
-        assert expected in message and "辅助查询" in message, message
+        assert expected in message and "当前模式为" not in message, message
         if button == "安装 / 修复":
             chosen = gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
             assert chosen in (1, 2)
@@ -314,13 +314,10 @@ def check_first_install(main, controls, click, edit_text, home, release):
     print("PASS WorkBuddy removed in client, cancel and restore only selected client")
 
 
-def check_mode_label(controls, assisted):
+def check_permission_hint(controls):
     from ctypes import wintypes
 
-    expected = (
-        "辅助查询 · 工具授权由智能体管理"
-        if assisted else "只读 · 已禁用业务操作"
-    )
+    expected = "工具权限由智能体客户端管理。"
     # Walk wraps each native STATIC in a container with the same caption.
     label, = [h for h in controls if gui.GetClassName(h).lower() == "static"
               and gui.GetWindowText(h) == expected]
@@ -348,7 +345,7 @@ def check_mode_label(controls, assisted):
     assert width <= available and height <= line, (expected, width, height, available, line)
 
 
-def check_navigation(main, controls, *, assisted=False):
+def check_navigation(main, controls):
     # Post only to the isolated management window. Never inject system-wide input.
     from ctypes import wintypes
 
@@ -442,10 +439,7 @@ def check_navigation(main, controls, *, assisted=False):
         "离线手册",
     } <= {gui.GetWindowText(h) for h in expected}
     dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(main))
-    if assisted:
-        sizes = [(490, 270), (683, 336), (785, 690)]
-    else:
-        sizes = [(683, 330), (490, 300)] + [(490, 270), (785, 690)] * options.cancel_cycles
+    sizes = [(683, 330), (490, 300)] + [(490, 270), (785, 690)] * options.cancel_cycles
     for step, (width, height) in enumerate(sizes, 1):
         gui.SetWindowPos(
             main,
@@ -463,7 +457,7 @@ def check_navigation(main, controls, *, assisted=False):
             and abs(actual[3] - actual[1] - height * dpi // 96) <= 1
         ), actual
         assert not gui.GetWindowLong(viewport, win32con.GWL_STYLE) & win32con.WS_HSCROLL
-        check_mode_label(controls, assisted)
+        check_permission_hint(controls)
         seen = set()
         for _ in range(len(expected) + 3):
             current = focused_control()
@@ -482,14 +476,10 @@ def check_navigation(main, controls, *, assisted=False):
                 (x, y, w, h),
             )
             if gui.GetWindowText(now) == "离线手册":
-                mode = "assisted" if assisted else "readonly"
-                snapshot(main, f"center-tab-{mode}-{width}.png")
+                snapshot(main, f"center-tab-{width}.png")
             if expected <= seen:
                 break
         assert expected <= seen, [gui.GetClassName(h) for h in expected - seen]
-        if assisted:
-            print("PASS assisted mode label and Tab", width, height, "DPI", dpi)
-            continue
         print(
             "PASS Tab",
             len(expected),
@@ -647,8 +637,9 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             return buf.value
 
 
-        assert any("拒绝、询问和完全允许请在智能体中设置" in gui.GetWindowText(h) for h in controls)
-        assert not any("业务操作逐次确认" in gui.GetWindowText(h) for h in controls)
+        assert any("工具权限由智能体客户端管理。" in gui.GetWindowText(h) for h in controls)
+        assert not any(token in gui.GetWindowText(h) for h in controls
+                       for token in ("业务操作逐次确认", "辅助查询", "已禁用业务操作"))
         assert not {"切换模式", "切换权限", "报表查询规则", "免确认查询"}.intersection(labels)
         jobs = pathlib.Path(d) / "SAPGUIStable/exports"
         jobs.mkdir(exist_ok=True)
@@ -680,7 +671,6 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         if gui.GetForegroundWindow() != main:
             ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(main))
         # check_navigation verifies actual GUI thread activation and focus.
-        check_navigation(main, controls, assisted=True)
         if not options.dev:
             check_first_install(
                 main, controls, click, edit_text, pathlib.Path(d), release
@@ -691,7 +681,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
 
         wait_for(
             lambda: any(
-                "MCP 本机握手通过，24 项工具" in edit_text(h)
+                "MCP 本机握手通过，45 项工具" in edit_text(h)
                 and "本机自检无法确认客户端已连接" in edit_text(h)
                 for h in controls
                 if gui.GetClassName(h).lower() == "edit"
@@ -709,7 +699,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             children = []
             gui.EnumChildWindows(modal, owned, children)
             msg = " ".join(edit_text(h) for h in children)
-            assert "只读" in msg and "安装或修复" in msg
+            assert "当前模式为" not in msg and "安装或修复" in msg
             gui.PostMessage(
                 gui.GetDlgItem(modal, win32con.IDYES), win32con.BM_CLICK, 0, 0
             )
@@ -721,7 +711,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
                     text = edit_text(h)
                     if "未通过检查" in text:
                         raise AssertionError(text.split("\r\n\r\n")[0])
-                    if "配置已更新" in text and "24 项工具" in text:
+                    if "配置已更新" in text and "45 项工具" in text:
                         return True
                 return False
 
@@ -759,7 +749,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             content = message[len(prefix) : -len(suffix)]
             assert "如提示信任" not in content and ".exe" not in content.lower()
             assert (
-                "预期 24 项工具" in content
+                "预期 45 项工具" in content
                 and d not in content
                 and "尚未创建" in content
             )

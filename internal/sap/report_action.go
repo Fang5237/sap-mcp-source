@@ -12,7 +12,7 @@ func (c *controller) reportScreen(b *binding) (Result, error) {
 	if err := c.check(); err != nil {
 		return nil, err
 	}
-	if b != c.binding || c.locked() {
+	if b != c.binding {
 		return nil, fail("SCREEN_CHANGED", "会话或模式已变化，已停止查询。")
 	}
 	return screen(b.sess)

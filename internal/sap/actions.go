@@ -256,9 +256,6 @@ func (c *controller) run(name string, a args) (Result, error) {
 		if current, err := inspectButton(btn); err != nil || current != *a.button {
 			return nil, fail("SCREEN_CHANGED", "按钮已变化或无法核实，已停止点击。请重新核对 SAP 画面。")
 		}
-		if c.locked() {
-			return nil, fail("READ_ONLY", "已切换到只读模式，未点击按钮。")
-		}
 		if e = do(btn, call, "Press"); e != nil {
 			return nil, e
 		}

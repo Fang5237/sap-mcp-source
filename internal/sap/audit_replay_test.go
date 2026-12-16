@@ -31,7 +31,6 @@ func TestWorkBuddyAuditReplay(t *testing.T) {
 		t.Fatal(len(events))
 	}
 	f := fixtureSAP(t)
-	f.c.readonly = func() bool { return false }
 	base := f.sess
 	syntheticFailure := false
 	f.sess = fake(func(m int16, k string, a ...any) (any, error) {

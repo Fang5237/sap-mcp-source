@@ -15,7 +15,6 @@ func tableController(t *testing.T) (*controller, *fixture) {
 		}
 		return f.invoke(m, k, a...)
 	})
-	f.c.readonly = func() bool { return false }
 	if r := f.c.secure(Request{"sap_connect_existing", nil}); r["ok"] != true {
 		t.Fatal(r)
 	}
@@ -40,15 +39,6 @@ func TestTableClientDispatch(t *testing.T) {
 		t.Fatal(r, g.reads)
 	}
 	if r = run(a); r["rows_returned"] != 2 || g.reads != 4 {
-		t.Fatal(r)
-	}
-}
-func TestModeChangedBeforeExecution(t *testing.T) {
-	c, _ := tableController(t)
-	c.binding.owned = true
-	checks := 0
-	c.readonly = func() bool { checks++; return checks >= 3 }
-	if r := c.secure(Request{"sap_disconnect", nil}); r["code"] != "READ_ONLY" || c.binding == nil {
 		t.Fatal(r)
 	}
 }

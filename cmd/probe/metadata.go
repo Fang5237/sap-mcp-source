@@ -118,9 +118,6 @@ func runMetadata(paths []string, system, client string) error {
 	if e = os.Mkdir(home, 0700); e != nil {
 		return e
 	}
-	if e = os.WriteFile(filepath.Join(home, "readonly"), nil, 0600); e != nil {
-		return e
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	var peers []metadataCall
@@ -142,15 +139,20 @@ func runMetadata(paths []string, system, client string) error {
 			return errors.New("unexpected service version")
 		}
 		list, e := session.ListTools(ctx, nil)
-		if e != nil || len(list.Tools) != 24 {
-			return errors.New("expected read-only service")
+		if e != nil || len(list.Tools) != len(sap.Tools()) {
+			return errors.New("unexpected tool count")
 		}
 		seen := map[string]bool{}
 		for _, v := range list.Tools {
-			if seen[v.Name] || !sap.Allowed(v.Name, true) {
-				return errors.New("unexpected read-only tool")
+			if seen[v.Name] {
+				return errors.New("duplicate tool")
 			}
 			seen[v.Name] = true
+		}
+		for _, spec := range sap.Tools() {
+			if !seen[spec.Name] {
+				return errors.New("missing tool: " + spec.Name)
+			}
 		}
 		peers = append(peers, probe{ctx, session}.call)
 	}

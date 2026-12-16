@@ -16,13 +16,8 @@ import (
 type SupportPreview struct{ body string }
 
 func (env Environment) SupportPreview() SupportPreview {
-	mode := "辅助查询"
-	ro := sap.ReadOnly()
-	if ro {
-		mode = "只读"
-	}
 	arch := ArchLabel(DetectArch())
-	return SupportPreview{strings.Join([]string{"SAP 智能助手 " + sap.Version, systemSummary(false), "SAP GUI 位数    " + arch, fmt.Sprintf("%s模式    预期 %d 项工具", mode, len(sap.ToolsForMode(ro))), env.Summary()}, "\r\n")}
+	return SupportPreview{strings.Join([]string{"SAP 智能助手 " + sap.Version, systemSummary(false), "SAP GUI 位数    " + arch, fmt.Sprintf("预期 %d 项工具，授权由智能体客户端管理", len(sap.Tools())), env.Summary()}, "\r\n")}
 }
 func (s SupportPreview) Text() string { return s.body }
 func (s SupportPreview) Save(root string) (string, error) {

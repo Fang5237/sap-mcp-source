@@ -119,7 +119,6 @@ func TestQueryWorkflow(t *testing.T) {
 	f.id.client = "600"
 	f.run("connect_existing", "{}")
 	c := f.c
-	c.readonly = func() bool { return false }
 	screen := 1000
 	modeTest := ""
 	values := map[string]any{}

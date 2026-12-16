@@ -106,33 +106,28 @@ if buddy:
 
 
 # Pin both public inventories independently of the service policy implementation.
-READ_ONLY = set(
+EXPECTED_TOOLS = set(
     """
 health_check list_instances list_connections connect_existing disconnect
 get_session_info get_screen_info read_field read_fields read_table get_screen_tree
 find_control get_status_bar get_popup list_tables get_selection_screen
 wait_ready get_table_summary export_excel get_export_status cancel_export
 list_query_templates inspect_context wait_for_screen
-""".split()
-)
-ASSISTED_ONLY = set(
-    """
 connect execute_transaction send_key set_field set_batch_fields press_button
 select_checkbox run_query_template check_query_fields set_multi_selection select_dropdown select_radio select_tab handle_dialog select_table_rows open_table_cell filter_table sort_table select_layout navigate_tree select_menu
 """.split()
 )
 
 
-def check_names(tools, readonly):
-    expected = READ_ONLY if readonly else READ_ONLY | ASSISTED_ONLY
+def check_names(tools):
     names = [item if isinstance(item, str) else item["name"] for item in tools]
     actual = set(names)
-    required = {"sap_" + tool for tool in expected}
+    required = {"sap_" + tool for tool in EXPECTED_TOOLS}
     assert len(actual) == len(names), "duplicate tool names"
     assert actual == required, (required - actual, actual - required)
 
 
-def discover(readonly):
+def discover():
     if buddy:
         observed.unlink(missing_ok=True)
     p = sp.Popen(
@@ -184,7 +179,7 @@ def discover(readonly):
                     time.sleep(0.25)
                 assert observed.exists(), "tool list not requested"
                 tools = json.loads(observed.read_text())
-                check_names(tools, readonly)
+                check_names(tools)
                 print("WorkBuddy CLI received tools/list", len(tools))
                 return
             for i in range(2, 15):
@@ -197,7 +192,7 @@ def discover(readonly):
                 options.client, [(s["status"], len(s.get("tools", []))) for s in items]
             )
             assert len(items) == 1 and items[0]["status"] == "connected"
-            check_names(items[0]["tools"], readonly)
+            check_names(items[0]["tools"])
         else:
             rpc(
                 1,
@@ -215,7 +210,7 @@ def discover(readonly):
                 flush=True,
             )
             (server,) = [s for s in a["data"] if s["name"] == name]
-            check_names(server["tools"], readonly)
+            check_names(server["tools"])
     finally:
         p.stdin.close()
         timer.cancel()
@@ -229,16 +224,16 @@ def discover(readonly):
 try:
     marker = pathlib.Path(home) / "SAPGUIStable" / "readonly"
     assert not marker.exists()
-    discover(False)
+    discover()
     marker.write_text("1", encoding="ascii")
-    discover(True)
+    discover()
     marker.unlink()
-    discover(False)
+    discover()
     print(
         "PASS",
         options.client,
         options.arch,
-        "exact tool names after restart: assisted -> read-only -> assisted",
+        "exact tool names after restart: 45 tools with and without legacy marker",
     )
 finally:
     sandbox.cleanup()

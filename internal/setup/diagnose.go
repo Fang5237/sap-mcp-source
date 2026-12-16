@@ -146,12 +146,12 @@ func Probe(ctx context.Context, path string, live bool) (string, error) {
 	for _, v := range list.Tools {
 		names[v.Name] = true
 	}
-	for _, v := range sap.VisibleTools() {
+	for _, v := range sap.Tools() {
 		if !names[v.Name] {
 			return "", fmt.Errorf("工具缺失，请升级程序")
 		}
 	}
-	if len(list.Tools) != len(sap.VisibleTools()) {
+	if len(list.Tools) != len(sap.Tools()) {
 		return "", fmt.Errorf("工具数量不一致")
 	}
 	report := fmt.Sprintf("MCP 本机握手通过，%d 项工具，耗时 %d 毫秒。", len(names), time.Since(start).Milliseconds())
@@ -230,20 +230,6 @@ func systemSummary(probeWrite bool) string {
 	return desc
 }
 
-func SetReadOnly(on bool) error {
-	p := filepath.Join(sap.Home(), "readonly")
-	if !filepath.IsAbs(p) {
-		return os.ErrInvalid
-	}
-	if on {
-		return write(p, []byte("1"))
-	}
-	e := os.Remove(p)
-	if os.IsNotExist(e) {
-		return nil
-	}
-	return e
-}
 func SetExportDir(p string) error {
 	if !filepath.IsAbs(sap.Home()) || !sap.LocalDirectory(p) {
 		return os.ErrInvalid

@@ -132,10 +132,10 @@ func run(exe string, live bool) error {
 	for _, t := range list.Tools {
 		names[t.Name] = true
 	}
-	if len(list.Tools) != len(sap.VisibleTools()) {
+	if len(list.Tools) != len(sap.Tools()) {
 		return fmt.Errorf("unexpected tool count: %d", len(list.Tools))
 	}
-	for _, spec := range sap.VisibleTools() {
+	for _, spec := range sap.Tools() {
 		if !names[spec.Name] {
 			return fmt.Errorf("missing %s", spec.Name)
 		}
@@ -151,34 +151,31 @@ func run(exe string, live bool) error {
 		if e = checkClientAudit(); e != nil {
 			return e
 		}
-		if e = os.MkdirAll(sap.Home(), 0700); e != nil {
-			return e
-		}
 		if e = os.WriteFile(filepath.Join(sap.Home(), "readonly"), []byte("1"), 0600); e != nil {
 			return e
 		}
-		denied, e := a.session.CallTool(ctx, &mcp.CallToolParams{Name: "sap_run_query_template", Arguments: sap.Result{"template_id": "selection_overview"}})
+		legacy, e := start()
 		if e != nil {
 			return e
 		}
-		if _, e = validateResult(denied, "sap_run_query_template", "READ_ONLY"); e != nil {
-			return fmt.Errorf("mode switch failed: %w", e)
-		}
-		locked, e := start()
+		defer legacy.session.Close()
+		all, e := legacy.session.ListTools(ctx, nil)
 		if e != nil {
 			return e
 		}
-		defer locked.session.Close()
-		ro, e := locked.session.ListTools(ctx, nil)
-		if e != nil || len(ro.Tools) != 24 {
-			return fmt.Errorf("read-only tools")
-		}
-		for _, v := range ro.Tools {
-			if !sap.Allowed(v.Name, true) {
-				return fmt.Errorf("blocked tool registered")
+		for _, tool := range all.Tools {
+			if !names[tool.Name] {
+				return fmt.Errorf("unexpected tool %s", tool.Name)
 			}
+			delete(names, tool.Name)
 		}
-		fmt.Println("PASS live mode switch and read-only list", len(ro.Tools))
+		if len(names) != 0 {
+			return fmt.Errorf("legacy marker changed tool list")
+		}
+		if _, e = legacy.call("sap_get_screen_info", nil, "NOT_CONNECTED"); e != nil {
+			return e
+		}
+		fmt.Println("PASS legacy marker ignored")
 		return nil
 	}
 	if _, e = a.call("sap_health_check", nil, ""); e != nil {

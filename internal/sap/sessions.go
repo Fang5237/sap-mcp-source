@@ -17,7 +17,6 @@ type controller struct {
 	completed    map[[32]byte]*exportJob
 	job          *exportJob
 	binding      *binding
-	readonly     func() bool
 	apps         func() ([]node, error)
 	identify     func(node) (identity, error)
 	lookup       func(args) (login, error)

@@ -13,6 +13,35 @@ const (
 
 type Tool struct{ Name, Label, Group, Description string }
 
+// Explicit client preset. New tools require review before automatic approval.
+func viewTool(name string) bool {
+	switch name {
+	case "sap_connect_existing",
+		"sap_find_control",
+		"sap_get_export_status",
+		"sap_get_popup",
+		"sap_get_screen_info",
+		"sap_get_screen_tree",
+		"sap_get_selection_screen",
+		"sap_get_session_info",
+		"sap_get_status_bar",
+		"sap_get_table_summary",
+		"sap_health_check",
+		"sap_inspect_context",
+		"sap_list_connections",
+		"sap_list_instances",
+		"sap_list_query_templates",
+		"sap_list_tables",
+		"sap_read_field",
+		"sap_read_fields",
+		"sap_read_table",
+		"sap_wait_for_screen",
+		"sap_wait_ready":
+		return true
+	}
+	return false
+}
+
 func Catalog() []Tool {
 	list := []Tool{
 		{"sap_health_check", "检查状态", "基础查询", ""},
@@ -62,7 +91,7 @@ func Catalog() []Tool {
 		{"sap_list_connections", "列出连接", "系统管理", ""},
 	}
 	specs := map[string]string{}
-	for _, s := range sap.ToolsForMode(false) {
+	for _, s := range sap.Tools() {
 		specs[s.Name] = s.Description
 	}
 	for i, t := range list {
@@ -73,7 +102,7 @@ func Catalog() []Tool {
 		case "sap_cancel_export", "sap_disconnect", "sap_connect_existing":
 			risk = "改变会话或任务状态。"
 		default:
-			if !sap.Allowed(t.Name, true) {
+			if !viewTool(t.Name) {
 				risk = "可能改变画面或业务数据，建议询问。"
 			}
 		}
@@ -85,7 +114,7 @@ func Preset(name string) map[string]Mode {
 	result := map[string]Mode{}
 	for _, t := range Catalog() {
 		m := Ask
-		safe := sap.Allowed(t.Name, true) && t.Name != "sap_disconnect" && t.Name != "sap_cancel_export" && t.Name != "sap_export_excel"
+		safe := viewTool(t.Name)
 		if safe || t.Name == "sap_check_query_fields" {
 			m = Allow
 		}

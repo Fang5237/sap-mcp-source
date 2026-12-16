@@ -39,9 +39,6 @@ func TestSupportPreview(t *testing.T) {
 	if strings.Contains(preview.Text(), env.Root) || strings.Contains(preview.Text(), "private") || strings.Contains(preview.Text(), "123456") || !strings.Contains(preview.Text(), "45") {
 		t.Fatal(preview.Text())
 	}
-	if err := SetReadOnly(true); err != nil {
-		t.Fatal(err)
-	}
 	path, err := preview.Save(env.Root)
 	if err != nil {
 		t.Fatal(err)

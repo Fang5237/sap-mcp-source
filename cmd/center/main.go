@@ -25,7 +25,6 @@ func main() {
 	var status *walk.TextEdit
 	var boxes [3]*walk.CheckBox
 	var arch *walk.ComboBox
-	var mode *walk.Label
 	env, e := setup.User()
 	if e != nil {
 		walk.MsgBox(nil, "初始化失败", "无法定位个人配置目录", walk.MsgBoxIconError)
@@ -50,10 +49,6 @@ func main() {
 			}
 			summary := env.SummaryContext(ctx)
 			dir := sap.ExportDir()
-			label := "辅助查询 · 工具授权由智能体管理"
-			if sap.ReadOnly() {
-				label = "只读 · 已禁用业务操作"
-			}
 			return func() {
 				if first {
 					initial = false
@@ -63,7 +58,6 @@ func main() {
 						b.SetChecked(slices.Contains(found, setup.Clients[i]))
 					}
 				}
-				mode.SetText(label)
 				status.SetText(note + "\r\n\r\n" + summary + "\r\n\r\n导出位置  " + dir)
 			}
 		})
@@ -162,7 +156,7 @@ func main() {
 					case "uninstall":
 						detail += "\r\n将移除所选客户端的托管配置，保留本地导出文件。"
 					}
-					if !confirm("当前模式为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
+					if !confirm(label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
 						return
 					}
 					var source string
@@ -197,7 +191,6 @@ func main() {
 	paper := SolidColorBrush{Color: walk.RGB(255, 255, 255)}
 	mist := SolidColorBrush{Color: walk.RGB(242, 245, 249)}
 	ink := walk.RGB(21, 43, 72)
-	teal := walk.RGB(26, 84, 160)
 	section := func(title string) Label {
 		return Label{Text: title, Font: Font{Family: "Microsoft YaHei UI", PointSize: 10, Bold: true}, TextColor: ink}
 	}
@@ -214,8 +207,8 @@ func main() {
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: labels, CurrentIndex: idx}}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{MinSize: Size{Height: 32, Width: 80}, Text: "卸载", OnClicked: action("uninstall", "卸载")}, HSpacer{}}}}},
 				Composite{AssignTo: &permissions, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{section("查询与导出"), HSpacer{}, Label{AssignTo: &mode, TextColor: teal}}},
-					Label{Text: "工具的拒绝、询问和完全允许请在智能体中设置。", TextColor: walk.RGB(68, 88, 116)},
+					section("查询与导出"),
+					Label{Text: "工具权限由智能体客户端管理。", TextColor: walk.RGB(68, 88, 116)},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 144}, Text: "智能体权限设置", OnClicked: func() {
 						c.start("正在读取客户端配置", 10, false, func(ctx context.Context) func() {
 							p := loadPermissions(ctx)
@@ -280,10 +273,9 @@ func main() {
 		walk.MsgBox(nil, "管理中心", "界面初始化失败，请检查完整解压包。", walk.MsgBoxIconError)
 		return
 	}
-	mode.SetText("正在检测模式…")
 	status.SetText("正在读取客户端配置…")
 	if smoke {
-		if w.Handle() == 0 || status.Text() == "" || mode.Text() == "" || arch.CurrentIndex() < 0 || boxes[2] == nil {
+		if w.Handle() == 0 || status.Text() == "" || arch.CurrentIndex() < 0 || boxes[2] == nil {
 			os.Exit(3)
 		}
 		w.Dispose()

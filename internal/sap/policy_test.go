@@ -9,8 +9,6 @@ import (
 
 func TestClientAuthorizationAndPrivacy(t *testing.T) {
 	f := fixtureSAP(t)
-	ro := false
-	f.c.readonly = func() bool { return ro }
 	run := func(n, s string) Result { return f.c.secure(Request{"sap_" + n, json.RawMessage(s)}) }
 	for _, n := range []string{"list_connections", "connect_existing", "get_session_info", "get_screen_info"} {
 		r := run(n, "{}")
@@ -28,19 +26,9 @@ func TestClientAuthorizationAndPrivacy(t *testing.T) {
 	if run("send_key", `{"key":"SAVE","approved":true}`)["code"] != "INVALID_ARGUMENT" {
 		t.Fatal("model approval flag")
 	}
-	for _, tc := range []struct{ n, a string }{
-		{"connect", `{"system_description":"X"}`}, {"send_key", `{"key":"SAVE"}`}, {"set_field", `{"field_id":"F","value":"V"}`}, {"press_button", `{"button_id":"B"}`}, {"execute_transaction", `{"tcode":"Z"}`}, {"select_checkbox", `{"checkbox_id":"C"}`},
-	} {
-		ro = true
-		r := run(tc.n, tc.a)
-		if r["code"] != "READ_ONLY" || r["terminal"] != true || r["next_action"] != "stop" {
-			t.Fatal(tc, r)
-		}
-	}
 	if len(f.log) != 0 {
 		t.Fatal(f.log)
 	}
-	ro = false
 	if r := run("set_batch_fields", `{"fields":{"A":"1","B":"2"}}`); r["ok"] != true || len(f.log) != 2 {
 		t.Fatal(r, f.log)
 	}
@@ -52,7 +40,6 @@ func TestClientAuthorizationAndPrivacy(t *testing.T) {
 
 func TestLocalButtonSnapshot(t *testing.T) {
 	f := fixtureSAP(t)
-	f.c.readonly = func() bool { return false }
 	f.run("connect_existing", "{}")
 	click := func() Result { return f.c.secure(Request{"sap_press_button", json.RawMessage(`{"button_id":"B"}`)}) }
 	for _, label := range []string{"保存", "提交", "过账"} {
@@ -96,11 +83,9 @@ func TestLocalButtonSnapshot(t *testing.T) {
 }
 
 func TestBusinessStateInvalidated(t *testing.T) {
-	for _, kind := range []string{"screen", "mode", "session"} {
+	for _, kind := range []string{"screen", "session"} {
 		t.Run(kind, func(t *testing.T) {
 			f := fixtureSAP(t)
-			locked := false
-			f.c.readonly = func() bool { return locked }
 			f.run("connect_existing", "{}")
 			base := f.c.binding.sess
 			reads := 0
@@ -111,8 +96,6 @@ func TestBusinessStateInvalidated(t *testing.T) {
 						switch kind {
 						case "screen":
 							f.modal = true
-						case "mode":
-							locked = true
 						case "session":
 							f.id.session = "changed"
 						}
@@ -130,7 +113,6 @@ func TestBusinessStateInvalidated(t *testing.T) {
 
 func TestSaveKeyClientDispatch(t *testing.T) {
 	f := fixtureSAP(t)
-	f.c.readonly = func() bool { return false }
 	f.run("connect_existing", "{}")
 	for i, k := range []string{"SAVE", "Ctrl+S", "CTRL_S", "F11", "011", "11"} {
 		r := f.c.secure(Request{"sap_send_key", json.RawMessage(fmt.Sprintf(`{"key":%q}`, k))})
@@ -142,7 +124,6 @@ func TestSaveKeyClientDispatch(t *testing.T) {
 
 func TestReadFieldsLongSelectionAndSensitive(t *testing.T) {
 	f := fixtureSAP(t)
-	f.c.readonly = func() bool { return false }
 	f.run("connect_existing", "{}")
 	ids := []string{}
 	for i := 0; i < 20; i++ {

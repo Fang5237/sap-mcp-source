@@ -21,7 +21,6 @@ func TestWorkflowComparison(t *testing.T) {
 	}
 	f := fixtureSAP(t)
 	c := f.c
-	c.readonly = func() bool { return false }
 	calls := []string{}
 	run := func(name string, a Result) Result {
 		calls = append(calls, name)

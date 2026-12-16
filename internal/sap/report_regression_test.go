@@ -24,7 +24,6 @@ func newReportHarness(t *testing.T) *reportHarness {
 	t.Helper()
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	f := fixtureSAP(t)
-	f.c.readonly = func() bool { return false }
 	if r := f.run("connect_existing", "{}"); r["ok"] != true {
 		t.Fatal(r)
 	}
@@ -129,7 +128,7 @@ func TestDynamicReportUnknownControls(t *testing.T) {
 }
 
 func TestDynamicReportStopsOnLateChange(t *testing.T) {
-	for _, scenario := range []string{"program", "transaction", "popup", "identity", "readonly", "after-write"} {
+	for _, scenario := range []string{"program", "transaction", "popup", "identity", "after-write"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := newReportHarness(t)
 			idChecks := 0
@@ -155,8 +154,6 @@ func TestDynamicReportStopsOnLateChange(t *testing.T) {
 					h.window = "wnd[1]"
 				case "identity":
 					h.f.id.client = "600"
-				case "readonly":
-					h.f.c.readonly = func() bool { return true }
 				}
 			}
 			name, values := "set_field", Result{"field_id": "wnd[0]/usr/txtP_A", "value": "private-a"}
@@ -173,26 +170,6 @@ func TestDynamicReportStopsOnLateChange(t *testing.T) {
 			}
 			if !changed || r["ok"] == true || r["terminal"] != true || h.writes != wantWrites || h.presses != 0 {
 				t.Fatal(r, changed, h.writes, h.presses)
-			}
-		})
-	}
-}
-
-func TestDynamicReportReadOnly(t *testing.T) {
-	for name, values := range map[string]Result{
-		"set_field":           {"field_id": "wnd[0]/usr/txtP_A", "value": "test"},
-		"set_batch_fields":    {"fields": Result{"wnd[0]/usr/txtP_A": "test"}},
-		"select_checkbox":     {"checkbox_id": "wnd[0]/usr/chkP_TEST", "selected": true},
-		"send_key":            {"key": "F8"},
-		"press_button":        {"button_id": executeReport},
-		"execute_transaction": {"tcode": "ZDYNAMIC"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newReportHarness(t)
-			h.f.c.readonly = func() bool { return true }
-			r := h.run(name, values)
-			if r["code"] != "READ_ONLY" || h.writes != 0 || h.presses != 0 || len(h.f.log) != 0 {
-				t.Fatal(r, h.writes, h.presses, h.f.log)
 			}
 		})
 	}

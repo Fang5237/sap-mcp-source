@@ -7,7 +7,7 @@ import (
 )
 
 func TestSU3Structure(t *testing.T) {
-	for _, scenario := range []string{"ok", "startUncertain", "wrongStart", "modal", "wrongPage", "popup", "changed", "session", "locked", "readonly", "returnFailed"} {
+	for _, scenario := range []string{"ok", "startUncertain", "wrongStart", "modal", "wrongPage", "popup", "changed", "session", "returnFailed"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := fixtureSAP(t)
 			c := f.c
@@ -15,7 +15,6 @@ func TestSU3Structure(t *testing.T) {
 				t.Fatal(r)
 			}
 			entered, back, scanned := false, false, false
-			c.readonly = func() bool { return scenario == "readonly" || scenario == "locked" && scanned }
 			c.binding.sess = fake(func(m int16, k string, a ...any) (any, error) {
 				switch k {
 				case "StartTransaction":
@@ -101,7 +100,7 @@ func TestSU3Structure(t *testing.T) {
 				if !entered || back || scanned || r["code"] != "QUERY_INTERRUPTED" || r["partial"] != true {
 					t.Fatal(r, entered, back, scanned)
 				}
-			case "wrongStart", "modal", "readonly":
+			case "wrongStart", "modal":
 				if entered || r["ok"] == true {
 					t.Fatal(r)
 				}

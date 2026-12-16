@@ -101,11 +101,6 @@ func TestExtensionPolicy(t *testing.T) {
 		}
 		seen[s.Name] = true
 	}
-	c, _ := tableController(t)
-	c.readonly = func() bool { return true }
-	if r := c.secure(Request{"sap_run_query_template", []byte(`{"template_id":"selection_overview"}`)}); r["code"] != "READ_ONLY" {
-		t.Fatal(r)
-	}
 	n := mockProps(Result{"Id": "wnd[0]/usr/txtF", "Type": "GuiTextField", "Text": "private"})
 	r := inspectTree(n, "sap_find_control", "txtf")
 	b, _ := json.Marshal(r)

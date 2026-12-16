@@ -7,7 +7,7 @@ import (
 )
 
 func TestZDEMO01(t *testing.T) {
-	for _, scenario := range []string{"ok", "manual", "readonly", "otherSystem", "otherClient", "modal", "otherProgram", "resultPage", "changed", "startError", "wrongControl", "save", "submit", "post", "changedButton", "mixedBatch"} {
+	for _, scenario := range []string{"ok", "manual", "otherSystem", "otherClient", "modal", "otherProgram", "resultPage", "changed", "startError", "wrongControl", "save", "submit", "post", "changedButton", "mixedBatch"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Setenv("LOCALAPPDATA", t.TempDir())
 			f := fixtureSAP(t)
@@ -25,7 +25,6 @@ func TestZDEMO01(t *testing.T) {
 			c := f.c
 			starts, sets, presses, checks := 0, 0, 0, 0
 			entered := scenario != "ok" && scenario != "manual" && scenario != "startError"
-			c.readonly = func() bool { return scenario == "readonly" }
 			f.modal = scenario == "modal"
 			c.binding.sess = fake(func(m int16, k string, a ...any) (any, error) {
 				switch k {
@@ -146,12 +145,6 @@ func TestZDEMO01(t *testing.T) {
 					t.Fatal("session")
 				}
 			default:
-				if scenario == "readonly" {
-					if single()["code"] != "READ_ONLY" {
-						t.Fatal("read-only")
-					}
-					break
-				}
 				a, _ := parse(Request{"sap_set_field", []byte(`{"field_id":"wnd[0]/usr/ctxtS_ERDAT-LOW","value":"1"}`)})
 				if x := c.reportAction("sap_set_field", a); x != nil && x["ok"] == true {
 					t.Fatal(x)

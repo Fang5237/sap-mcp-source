@@ -7,9 +7,6 @@ import "fmt"
 func (c *controller) su3Structure() Result {
 	original := c.binding
 	stage := func(transaction, program, number string) (Result, error) {
-		if c.locked() {
-			return nil, fail("READ_ONLY", "已切换为只读。")
-		}
 		if e := c.check(); e != nil {
 			return nil, e
 		}
@@ -31,9 +28,6 @@ func (c *controller) su3Structure() Result {
 	start, e := menu()
 	if e != nil {
 		return failure(e)
-	}
-	if c.locked() {
-		return blocked()
 	}
 	stopped := func() Result {
 		r := Failure("QUERY_INTERRUPTED", "请检查 SAP 窗口，勿自动重试。")
@@ -60,7 +54,7 @@ func (c *controller) su3Structure() Result {
 	result := inspectTree(root, "sap_get_selection_screen", "")
 	root.release()
 	after, e := page()
-	if e != nil || before["title"] != after["title"] || c.locked() {
+	if e != nil || before["title"] != after["title"] {
 		return stopped()
 	}
 	if e := pressKey(original.sess, "wnd[0]", 3); e != nil {
