@@ -1,0 +1,87 @@
+智能体权限设置 | SAP GUI Stable
+
+SAP 助手把工具授权交给调用它的智能体客户端。客户端发出调用后，服务无法知道用户是否看过询问。
+在支持三档并执行该策略的客户端中，“拒绝”阻止调用，“询问”在智能体对话内等待本人决定，“完全允许”直接执行。
+SAP 助手不再通过 Windows 确认框执行这三种授权。
+
+以下是手动合并示例。安装器不会自动写入权限。只支持开关的客户端启用后可能直接执行，没有额外的助手确认。未列出的工具遵循客户端策略，新工具建议先设为询问。
+
+WorkBuddy
+
+本机核对版本为 5.13.1。设置 → 安全中心 → 智能体工具管控 → MCP 可开关服务器和工具。该页面当前提供启用和禁用开关，未提供逐工具三态选择器。
+逐工具三态可通过 WorkBuddy 用户设置文件 %USERPROFILE%\.workbuddy\settings.json 中的 permissions 配置。保留已有其他设置，只合并下列字段。原 MCP 连接文件 mcp.json 中的 command 和 args 继续由安装器维护。
+
+下面的示例允许查看结构和核对条件，填写字段需询问，按键和按钮默认询问，禁止创建额外 SAP 会话。
+
+{
+  "permissions": {
+    "allow": [
+      "mcp__sap-gui-stable__sap_health_check",
+      "mcp__sap-gui-stable__sap_list_instances",
+      "mcp__sap-gui-stable__sap_list_connections",
+      "mcp__sap-gui-stable__sap_connect_existing",
+      "mcp__sap-gui-stable__sap_get_screen_info",
+      "mcp__sap-gui-stable__sap_get_selection_screen",
+      "mcp__sap-gui-stable__sap_get_table_summary",
+      "mcp__sap-gui-stable__sap_check_query_fields",
+      "mcp__sap-gui-stable__sap_get_export_status"
+    ],
+    "ask": [
+      "mcp__sap-gui-stable__sap_select_checkbox",
+      "mcp__sap-gui-stable__sap_set_batch_fields",
+      "mcp__sap-gui-stable__sap_set_field",
+      "mcp__sap-gui-stable__sap_send_key",
+      "mcp__sap-gui-stable__sap_press_button",
+      "mcp__sap-gui-stable__sap_execute_transaction",
+      "mcp__sap-gui-stable__sap_read_field",
+      "mcp__sap-gui-stable__sap_read_fields",
+      "mcp__sap-gui-stable__sap_read_table",
+      "mcp__sap-gui-stable__sap_export_excel"
+    ],
+    "deny": ["mcp__sap-gui-stable__sap_connect"]
+  }
+}
+
+如果希望某个工具完全允许，把它从 ask 移到 allow。拒绝使用则移到 deny。同一工具只放在一个列表里。不要在保留按键或按钮询问时添加 mcp__sap-gui-stable__* 这样的整体允许规则。WorkBuddy 5.13.1 实测同名 allow 会覆盖 ask。
+
+会话必须使用默认权限模式。WorkBuddy 5.13.1 在 bypassPermissions 免确认模式下，即使工具列入 ask，也会直接执行。这是本机原生引擎实测结果。CLI 可显式添加 --permission-mode default。修改设置后完全退出并重启 WorkBuddy，新建对话。已有会话是否刷新应在实际客户端核对。
+首次连接器信任由 WorkBuddy 自己处理。它与每次工具调用的三态授权分别生效。
+通用按键和按钮工具涵盖保存、提交、过账等动作。把这两个工具设为完全允许，会一并授权它们支持的这些动作，建议日常保留询问。
+
+Claude Code
+
+在 %USERPROFILE%\.claude\settings.json 合并同样的 permissions 对象，或以 --settings 指定独立设置文件。保留现有配置。工具名同样使用 mcp__sap-gui-stable__sap_send_key。
+使用默认权限模式，需要对话内询问时不要开启绕过权限模式。本机实测版本为 2.1.346。
+
+Codex
+
+在 %USERPROFILE%\.codex\config.toml 编辑 SAP 服务器的原生工具权限。
+如果由 SAP 安装器维护该服务，请在 # END sap-gui-stable (managed) 之后追加工具子表，保留 BEGIN/END 之间的托管字段。
+
+[mcp_servers.sap-gui-stable.tools.sap_send_key]
+approval_mode = "prompt"
+
+[mcp_servers.sap-gui-stable.tools.sap_press_button]
+approval_mode = "prompt"
+
+[mcp_servers.sap-gui-stable.tools.sap_health_check]
+approval_mode = "approve"
+
+prompt 表示询问，approve 表示直接允许。拒绝工具可设置 disabled_tools = ["sap_connect"]，该键属于 [mcp_servers.sap-gui-stable] 服务器表。安装器生成的标准配置中，可把它紧接在 # END sap-gui-stable (managed) 的下一行，位于任何后续 [表名] 之前。不要创建第二个同名服务器表或放入某个 tools 子表。若已存在 disabled_tools，保留原有列表成员并合并。只设置审批模式不会重新启用已被 disabled_tools 拒绝的工具。
+本机实测 Codex 0.177.3。app-server 的询问以 mcpServer/elicitation/request 事件发给客户端，在用户回应前未执行 MCP 工具。这里的询问由 Codex 的权限层发起。
+
+验证范围与复查
+
+2026 年 12 月 16 日，scripts/check_permissions.py 使用真实客户端引擎、仅监听 127.0.0.1 的假模型和一个 Python 模拟 MCP。不会启动 SAP，且不启动安装包中的 SAP 服务。每次创建临时用户目录，不继承账号凭据，不更改现有用户配置。模拟工具唯一的效果是在临时目录追加固定文本。
+
+python -u scripts/check_permissions.py workbuddy
+python -u scripts/check_permissions.py claude
+python -u scripts/check_permissions.py codex
+
+每个客户端覆盖四个场景，允许时执行一次且不询问，拒绝时不执行，询问拒绝后不执行，询问同意后执行一次。测试会断言询问发出时模拟工具尚未执行。Codex 还核对拒绝工具已从模型工具清单移除。
+
+python -u scripts/check_permissions.py workbuddy --conflict
+python -u scripts/check_permissions.py workbuddy --session-mode bypassPermissions
+
+这两项用于诊断 WorkBuddy 的规则冲突和免确认模式行为。后一个命令会明确输出 ask_bypassed=true，它说明客户端绕过了询问，不能据此认定该模式符合逐工具询问要求。
+隔离引擎测试不能代替员工桌面查看审批卡片、重启后的配置载入和实际工作流程验收。SAP 自身显示的业务对话框继续由 SAP 控制。

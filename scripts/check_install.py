@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import tomllib
@@ -13,7 +14,7 @@ parser = distribution_parser()
 parser.add_argument(
     "--baseline",
     type=lambda p: P(p).resolve(strict=True),
-    help="Required v1.0.0 ZIP for upgrade checks, with adjacent .sha256",
+    help="Previous release ZIP for upgrade checks, with adjacent .sha256",
 )
 options = parser.parse_args()
 archive = options.dist / f"SAP-GUI-Stable-v{VERSION}.zip"
@@ -86,11 +87,20 @@ def check(env, single=False):
                 hello = json.loads(proc.stdout.readline())["result"]
                 assert hello["serverInfo"]["version"] == VERSION
                 assert "su3_structure" in hello["instructions"]
+                assert "原生权限策略" in hello["instructions"]
+                assert "不得改用其他工具重试" in hello["instructions"]
                 send(ready)
                 send(listing)
                 tools = json.loads(proc.stdout.readline())["result"]["tools"]
                 by_name = {tool["name"]: tool for tool in tools}
                 assert len(tools) == len(by_name) == 31
+                for tool in tools:
+                    assert not any(x in tool["description"] for x in (
+                        "免确认", "逐次确认", "本机确认", "本地确认", "弹窗确认", "逐项确认"
+                    )), tool["name"]
+                    assert not {"approved", "confirmed"}.intersection(
+                        tool["inputSchema"].get("properties", {})
+                    )
                 assert by_name["sap_read_fields"]["inputSchema"]["required"] == ["field_ids"]
                 assert by_name["sap_check_query_fields"]["inputSchema"]["required"] == ["fields"]
                 wait = by_name["sap_get_export_status"]["inputSchema"]["properties"]["wait_seconds"]
@@ -263,6 +273,9 @@ def check(env, single=False):
         hashlib.sha256(baseline.read_bytes()).hexdigest()
         == P(str(baseline) + ".sha256").read_text().split()[0]
     )
+    version_match = re.fullmatch(r"SAP-GUI-Stable-v([0-9a-zA-Z.-]+)[.]zip", baseline.name)
+    assert version_match and version_match[1] != VERSION
+    previous = version_match[1]
     for old_arch in ("386", "amd64"):
         without_workbuddy = files[1].read_bytes()
         old = home / ("baseline-" + old_arch)
@@ -278,11 +291,19 @@ def check(env, single=False):
             check=True,
             stdout=subprocess.DEVNULL,
         )
+        # Simulate employee choices after installing the old release.
+        native = (
+            b'\n[mcp_servers.sap-gui-stable.tools.sap_send_key]\n'
+            b'approval_mode = "prompt"\n'
+            b'[mcp_servers.sap-gui-stable.tools.sap_press_button]\n'
+            b'approval_mode = "prompt"\n'
+        )
+        files[0].write_bytes(files[0].read_bytes() + native)
         prior = snapshot()
         assert prior[0] == before and len(set(prior[1])) == 1
         prior_config = [path.read_bytes() for path in files]
         exe = P(prior[1][0])
-        assert exe.is_relative_to(home) and "1.0.0-" in exe.parent.name
+        assert exe.is_relative_to(home) and exe.parent.name.startswith(previous + "-")
         digest = hashlib.sha256(exe.read_bytes()).digest()
         assert (
             digest
@@ -310,7 +331,7 @@ def check(env, single=False):
             run_one("rollback", "workbuddy")
             assert [p.read_bytes() for p in files] == prior_config
             assert json.loads(state.read_bytes()) == original_state
-            print(f"PASS WorkBuddy removal v1 {old_arch} to {new_arch} and rollback")
+            print(f"PASS WorkBuddy removal {previous} {old_arch} to {new_arch} and rollback")
             run_one("install", "workbuddy", new_arch)
             other, commands = snapshot()
             trial = P(commands[1])
@@ -332,9 +353,10 @@ def check(env, single=False):
             assert not trial.exists() and json.loads(state.read_bytes()) == original_state
             assert snapshot() == prior and [p.read_bytes() for p in files] == prior_config
             assert hashlib.sha256(exe.read_bytes()).digest() == digest
-            print(f"PASS staged v1 {old_arch} to v2 {new_arch}, WorkBuddy first, shared rollback")
+            print(f"PASS staged {previous} {old_arch} to {VERSION} {new_arch}, WorkBuddy first, shared rollback")
 
             installed = P(apply("install", "-arch", new_arch))
+            assert native in files[0].read_bytes(), "native tool policy changed"
             assert (
                 installed.read_bytes()
                 == (
@@ -353,7 +375,7 @@ def check(env, single=False):
             )
             assert [path.read_bytes() for path in files] == prior_config
             print(
-                f"PASS v1 {old_arch} to v2 {new_arch} and rollback, binary and settings restored"
+                f"PASS {previous} {old_arch} to {VERSION} {new_arch} and rollback, binary and settings restored"
             )
         apply("uninstall")
 
@@ -372,9 +394,11 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
                 "管理中心.exe",
                 "安装程序.exe",
                 "使用手册.html",
+                "智能体权限设置.txt",
                 "第一次使用请看这里.html",
                 "常见问题与故障排查.html",
                 "数据保护与操作确认说明.html",
+                "报表查询规则.png",
                 "THIRD-PARTY.txt",
                 "bin/windows-386/sap-gui-stable.exe",
                 "bin/windows-amd64/sap-gui-stable.exe",
@@ -384,7 +408,25 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
         )
         for path, digest in expected.items():
             assert ".." not in P(path).parts and not P(path).drive and not P(path).root
-            assert hashlib.sha256(z.read(path)).hexdigest() == digest
+            member = z.read(path)
+            assert hashlib.sha256(member).hexdigest() == digest
+            if path.endswith("/sap-gui-stable.exe"):
+                assert b"MessageBoxTimeoutW" not in member, path
+        for name in expected:
+            if name.endswith(".html"):
+                html = z.read(name).decode("utf-8-sig")
+                for link in re.findall(r'(?:src|href)="([^"#?]+)', html):
+                    if ":" not in link:
+                        assert link in expected, (name, link)
+        guide = chr(10).join(z.read("智能体权限设置.txt").decode("utf-8-sig").splitlines())
+        rules = json.JSONDecoder().raw_decode(guide[guide.index("{"):])[0]["permissions"]
+        names = rules["ask"] + rules["allow"] + rules["deny"]
+        assert len(names) == len(set(names)) and not any("*" in name for name in names)
+        example = guide[guide.index("[mcp_servers."):].split("\n\nprompt ", 1)[0]
+        tools = tomllib.loads(example)["mcp_servers"]["sap-gui-stable"]["tools"]
+        for tool in ("sap_send_key", "sap_press_button"):
+            assert "mcp__sap-gui-stable__" + tool in rules["ask"]
+            assert tools[tool]["approval_mode"] == "prompt"
         z.extractall(d)
     print("PASS ZIP and", len(expected), "member hashes")
     setup = P(d) / "安装程序.exe"

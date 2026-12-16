@@ -20,8 +20,6 @@ func TestColleagueExport(t *testing.T) {
 	}
 	c, g := tableController(t)
 	g.rows = 1662
-	calls := 0
-	c.confirm = func(string) bool { calls++; return true }
 	run := func(n string, v Result) Result { raw, _ := json.Marshal(v); return c.secure(Request{"sap_" + n, raw}) }
 	start := func() Result { return run("export_excel", Result{"table_id": "grid", "columns": []string{"MATNR"}}) }
 	r := start()
@@ -44,8 +42,8 @@ func TestColleagueExport(t *testing.T) {
 	if r["rows"] != 1662 || r["terminal"] != true || r["next_action"] != "report_to_user_and_stop" || r["message"] == nil {
 		t.Fatal(r)
 	}
-	if x := start(); x["reused"] != true || x["job_id"] != id || calls != 1 {
-		t.Fatal(x, calls)
+	if x := start(); x["reused"] != true || x["job_id"] != id {
+		t.Fatal(x)
 	}
 	files, _ := os.ReadDir(dir)
 	if len(files) != 1 {
@@ -73,33 +71,32 @@ func TestColleagueExport(t *testing.T) {
 	if x := run("get_export_status", Result{"job_id": second["job_id"]}); x["rows"] != 10 || x["state"] != "completed" {
 		t.Fatal(x)
 	}
-	if x := start(); x["job_id"] != id || x["reused"] != true || calls != 2 {
-		t.Fatal(x, calls)
+	if x := start(); x["job_id"] != id || x["reused"] != true {
+		t.Fatal(x)
 	}
 	if len(RecentExports()) != 2 {
 		t.Fatal("missing history")
 	}
-	c.confirm = func(string) bool { calls++; return false }
-	g.formula = true
-	if x := start(); x["code"] != "CONSENT_DENIED" || x["next_action"] != "stop" {
-		t.Fatal(x)
+	assertFresh := func() {
+		x := start()
+		if x["job_id"] == id || x["reused"] == true || x["state"] != "running" {
+			t.Fatal(x)
+		}
+		c.job.close("cancelled")
 	}
+	g.formula = true
+	assertFresh()
 	g.formula = false
 	first.updated = time.Now().Add(-11 * time.Minute)
-	if x := start(); x["code"] != "CONSENT_DENIED" {
-		t.Fatal(x)
-	}
+	assertFresh()
 	first.updated = time.Now()
 	if e = os.Remove(path); e != nil {
 		t.Fatal(e)
 	}
-	if x := start(); x["code"] != "CONSENT_DENIED" {
-		t.Fatal(x)
-	}
+	assertFresh()
 	if other.jobStatus(first.id, false)["state"] != "unavailable" {
 		t.Fatal("missing file")
 	}
-	c.confirm = func(string) bool { return true }
 	start()
 	if x := other.jobStatus(c.job.id, false); x["state"] != "running" {
 		t.Fatal(x)
@@ -123,8 +120,6 @@ func TestQueryWorkflow(t *testing.T) {
 	f.run("connect_existing", "{}")
 	c := f.c
 	c.readonly = func() bool { return false }
-	calls := 0
-	c.confirm = func(string) bool { calls++; return true }
 	if e := SaveReportRules([]ReportRule{{System: "DEV", Client: "600", Code: "ZDEMO01"}}); e != nil {
 		t.Fatal(e)
 	}
@@ -194,24 +189,21 @@ func TestQueryWorkflow(t *testing.T) {
 		}
 	}
 	for _, v := range []bool{true, false} {
-		if r = run("select_checkbox", Result{"checkbox_id": "wnd[0]/usr/chkP_TEST", "selected": v}); r["matched"] != true || calls != 0 {
-			t.Fatal(r, calls)
+		if r = run("select_checkbox", Result{"checkbox_id": "wnd[0]/usr/chkP_TEST", "selected": v}); r["matched"] != true {
+			t.Fatal(r)
 		}
 	}
 	ids := Result{"field_ids": []string{id, "wnd[0]/usr/txtP_2"}}
 	r = run("read_fields", ids)
-	if calls != 1 || r["ok"] != true || r["values"].(Result)["wnd[0]/usr/txtP_2"] != "private-value" {
-		t.Fatal(r, calls)
+	if r["ok"] != true || r["values"].(Result)["wnd[0]/usr/txtP_2"] != "private-value" {
+		t.Fatal(r)
 	}
-	c.confirm = func(string) bool { return false }
-	if r = run("read_fields", ids); r["values"] != nil || r["terminal"] != true {
+	if r = run("read_fields", ids); r["ok"] != true || r["values"] == nil {
 		t.Fatal(r)
 	}
 	for _, scenario := range []string{"wrong-type", "change", "nonstandard", "mismatch"} {
 		screen = 1000
 		modeTest = scenario
-		c.confirm = func(string) bool { calls++; return false }
-		before := calls
 		check := Result{"checkbox_id": "wnd[0]/usr/chkP_TEST", "selected": true}
 		switch scenario {
 		case "nonstandard":
@@ -221,9 +213,10 @@ func TestQueryWorkflow(t *testing.T) {
 				t.Fatal(r)
 			}
 			r = run("select_checkbox", check)
-			if calls != before+1 || r["code"] != "CONSENT_DENIED" {
-				t.Fatal(r, calls)
+			if r["ok"] != true {
+				t.Fatal(r)
 			}
+			continue
 		case "mismatch":
 			r = run("set_batch_fields", Result{"fields": Result{"wnd[0]/usr/txtP_81": "a", "wnd[0]/usr/txtP_82": "b"}})
 			if r["code"] != "FILTER_MISMATCH" || r["partial"] != true || values["wnd[0]/usr/txtP_82"] != nil || strings.Contains(fmt.Sprint(r), "private-different") {
@@ -231,7 +224,7 @@ func TestQueryWorkflow(t *testing.T) {
 			}
 		default:
 			r = run("select_checkbox", check)
-			if calls != before || (scenario == "change" && r["code"] != "QUERY_INTERRUPTED") || (scenario == "wrong-type" && r["code"] != "SCREEN_CHANGED") {
+			if (scenario == "change" && r["code"] != "QUERY_INTERRUPTED") || (scenario == "wrong-type" && r["code"] != "SCREEN_CHANGED") {
 				t.Fatal(scenario, r)
 			}
 		}
@@ -254,7 +247,6 @@ func TestExportHistoryFailure(t *testing.T) {
 			}
 			c, g := tableController(t)
 			g.rows = 300
-			c.confirm = func(string) bool { return true }
 			block := func() {
 				if err := os.WriteFile(historyRoot(), []byte("blocked"), 0600); err != nil {
 					t.Fatal(err)

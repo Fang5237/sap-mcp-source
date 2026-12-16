@@ -81,7 +81,7 @@ func paintAction(b *walk.PushButton, d *win.NMCUSTOMDRAW) {
 		bg = rgb(214, 230, 250)
 	}
 	switch title {
-	case "安装 / 修复", "添加当前报表", "免确认查询":
+	case "安装 / 修复", "添加当前报表", "报表查询规则":
 		bg = rgb(225, 239, 255)
 		if hot {
 			bg = rgb(210, 231, 255)

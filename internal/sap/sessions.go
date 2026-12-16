@@ -10,19 +10,17 @@ import (
 )
 
 type controller struct {
-	channel            string
-	auditSession       string
-	reason             string
-	revision           uint64
-	completed          map[[32]byte]*exportJob
-	approved, rejected int
-	job                *exportJob
-	binding            *binding
-	confirm            func(string) bool
-	readonly           func() bool
-	apps               func() ([]node, error)
-	identify           func(node) (identity, error)
-	lookup             func(args) (login, error)
+	channel      string
+	auditSession string
+	reason       string
+	revision     uint64
+	completed    map[[32]byte]*exportJob
+	job          *exportJob
+	binding      *binding
+	readonly     func() bool
+	apps         func() ([]node, error)
+	identify     func(node) (identity, error)
+	lookup       func(args) (login, error)
 }
 
 func newController() *controller {

@@ -22,7 +22,6 @@ func TestExportLifecycle(t *testing.T) {
 	c, g := tableController(t)
 	g.rows = 300
 	g.formula = true
-	c.confirm = func(string) bool { return true }
 	start := func() {
 		r := c.secure(Request{"sap_export_excel", []byte(`{"table_id":"grid","columns":["MATNR"],"start_row":1}`)})
 		if r["state"] != "running" {
@@ -167,7 +166,6 @@ func TestExportFailureStatus(t *testing.T) {
 			}
 			c, g := tableController(t)
 			g.classic = tc.name == "restore-classic"
-			c.confirm = func(string) bool { return true }
 			args, _ := json.Marshal(Result{"table_id": "grid"})
 			if r := c.secure(Request{"sap_export_excel", args}); r["state"] != "running" {
 				t.Fatal(r)

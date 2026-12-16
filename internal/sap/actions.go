@@ -246,7 +246,7 @@ func (c *controller) run(name string, a args) (Result, error) {
 		return Result{"set": done}, nil
 	case "sap_press_button":
 		if a.button == nil {
-			return nil, fail("CONSENT_DENIED", "缺少本次按钮确认，已停止点击。")
+			return nil, fail("BUTTON_UNVERIFIED", "缺少本次按钮快照，已停止点击。")
 		}
 		btn, e := find(s, a.s("button_id"))
 		if e != nil {

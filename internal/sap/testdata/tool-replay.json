@@ -1,0 +1,279 @@
+[
+  {
+    "tool": "sap_health_check",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_list_connections",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_connect_existing",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_screen_info",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_screen_tree",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_selection_screen",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_list_query_templates",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_find_control",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_find_control",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_screen_tree",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_screen_tree",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_run_query_template",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": false,
+    "approved": 0,
+    "rejected": 0,
+    "code": "FIELD_LIMIT"
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_list_instances",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_set_batch_fields",
+    "ok": true,
+    "approved": 4,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_check_query_fields",
+    "ok": false,
+    "approved": 0,
+    "rejected": 0,
+    "code": "FILTER_UNAVAILABLE"
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_status_bar",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_press_button",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_set_field",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_set_batch_fields",
+    "ok": false,
+    "approved": 1,
+    "rejected": 0,
+    "code": "COM_ERROR"
+  },
+  {
+    "tool": "sap_set_field",
+    "ok": false,
+    "approved": 1,
+    "rejected": 0,
+    "code": "COM_ERROR"
+  },
+  {
+    "tool": "sap_set_batch_fields",
+    "ok": true,
+    "approved": 2,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_set_field",
+    "ok": false,
+    "approved": 1,
+    "rejected": 0,
+    "code": "COM_ERROR"
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_status_bar",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_read_fields",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_get_screen_info",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_set_batch_fields",
+    "ok": true,
+    "approved": 2,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": false,
+    "approved": 0,
+    "rejected": 1,
+    "code": "CONSENT_DENIED"
+  },
+  {
+    "tool": "sap_get_screen_info",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_set_batch_fields",
+    "ok": true,
+    "approved": 2,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_send_key",
+    "ok": false,
+    "approved": 0,
+    "rejected": 1,
+    "code": "CONSENT_DENIED"
+  },
+  {
+    "tool": "sap_get_screen_info",
+    "ok": true,
+    "approved": 0,
+    "rejected": 0
+  },
+  {
+    "tool": "sap_press_button",
+    "ok": true,
+    "approved": 1,
+    "rejected": 0
+  }
+]

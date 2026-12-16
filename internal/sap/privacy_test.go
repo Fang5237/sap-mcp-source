@@ -21,10 +21,8 @@ func tableController(t *testing.T) (*controller, *fixture) {
 	}
 	return f.c, g
 }
-func TestTableConsent(t *testing.T) {
+func TestTableClientDispatch(t *testing.T) {
 	c, g := tableController(t)
-	calls := 0
-	c.confirm = func(string) bool { calls++; return calls == 1 }
 	run := func(a Result) Result {
 		a["table_id"] = "grid"
 		b, _ := json.Marshal(a)
@@ -41,16 +39,15 @@ func TestTableConsent(t *testing.T) {
 	if r["rows_returned"] != 2 || g.reads != 2 {
 		t.Fatal(r, g.reads)
 	}
-	if r = run(a); r["code"] != "CONSENT_DENIED" || g.reads != 2 || calls != 2 {
+	if r = run(a); r["rows_returned"] != 2 || g.reads != 4 {
 		t.Fatal(r)
 	}
 }
-func TestModeChangedDuringConfirmation(t *testing.T) {
+func TestModeChangedBeforeExecution(t *testing.T) {
 	c, _ := tableController(t)
 	c.binding.owned = true
-	locked := false
-	c.readonly = func() bool { return locked }
-	c.confirm = func(string) bool { locked = true; return true }
+	checks := 0
+	c.readonly = func() bool { checks++; return checks >= 3 }
 	if r := c.secure(Request{"sap_disconnect", nil}); r["code"] != "READ_ONLY" || c.binding == nil {
 		t.Fatal(r)
 	}

@@ -119,15 +119,7 @@ func (c *controller) startExport(a args) Result {
 	if v := c.reuseExport(copyArgs, key, before, total, limit, cols, r["column_info"].([]Result)); v != nil {
 		return v
 	}
-	selection := fmt.Sprintf("%q", cols)
-	if len(a.columns) == 0 {
-		selection = fmt.Sprintf("全部 %d 列", len(cols))
-	}
-	warning := ""
-	if len(c.completed) > 0 {
-		warning = "已有导出记录，本次未确认与旧文件相同。确定重新导出？ "
-	}
-	if d := c.authorize("sap_export_excel", warning+fmt.Sprintf("仅导出至本机 %q，表格 %q，从第 %d 行开始（从 0 计），共 %d 行，列 %s。请确认目录未共享。", dir, a.s("table_id"), a.i("start_row"), limit, selection)); d != nil {
+	if d := c.checkAction("sap_export_excel"); d != nil {
 		return d
 	}
 	if ExportDir() != dir || os.MkdirAll(dir, 0700) != nil || !LocalDirectory(dir) {

@@ -1,7 +1,6 @@
 package sap
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 )
@@ -39,19 +38,13 @@ func (c *controller) readFields(a args) Result {
 		return Failure("FIELD_LIMIT", "请选择 1 至 20 项")
 	}
 	seen := map[string]bool{}
-	var lines []string
 	for _, id := range ids {
 		if seen[id] || strings.TrimSpace(id) == "" || strings.IndexFunc(id, unicode.IsControl) >= 0 {
 			return Failure("INVALID_ARGUMENT", "请检查路径")
 		}
 		seen[id] = true
-		lines = append(lines, fmt.Sprintf("%q", id))
 	}
-	body := "将以下字段原值一次发送给 AI？\n" + strings.Join(lines, "\n")
-	if len([]rune(body)) > 650 {
-		return Failure("FIELD_LIMIT", "路径过长")
-	}
-	if d := c.authorize("sap_read_fields", body); d != nil {
+	if d := c.checkAction("sap_read_fields"); d != nil {
 		return d
 	}
 	before, e := c.fingerprint()

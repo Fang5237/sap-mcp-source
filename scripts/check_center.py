@@ -318,7 +318,7 @@ def check_mode_label(controls, assisted):
     from ctypes import wintypes
 
     expected = (
-        "辅助查询 · 已授权查询免确认，业务操作逐次确认"
+        "辅助查询 · 工具授权由智能体管理"
         if assisted else "只读 · 已禁用业务操作"
     )
     # Walk wraps each native STATIC in a container with the same caption.
@@ -432,8 +432,8 @@ def check_navigation(main, controls, *, assisted=False):
         "安装 / 修复",
         "回退上一版",
         "卸载",
-        "切换权限",
-        "免确认查询",
+        "切换模式",
+        "报表查询规则",
         "选择导出位置",
         "本机自检",
         "检查 SAP",
@@ -637,8 +637,8 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
 
         def check_report_rules():
             path = pathlib.Path(d) / "SAPGUIStable/query-reports.json"
-            click("免确认查询")
-            dialog = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "免确认查询"), None))
+            click("报表查询规则")
+            dialog = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "报表查询规则"), None))
             items = []
             gui.EnumChildWindows(dialog, owned, items)
             edits = sorted((h for h in items if gui.GetClassName(h).lower() == "edit"), key=lambda h: gui.GetWindowRect(h)[0])
@@ -660,7 +660,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             time.sleep(0.35)
             box = next(h for h in items if gui.GetClassName(h).lower() == "listbox")
             assert gui.SendMessage(box, win32con.LB_GETCOUNT, 0, 0) == 1
-            snapshot(dialog, "center-rules.png")
+            snapshot(dialog, "报表查询规则.png")
             snapshot(box, "rule-box.png")
             with Image.open(root / "build/rule-box.png") as img:
                 width = img.width
@@ -679,6 +679,8 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             wait_for(lambda: not gui.IsWindow(dialog))
             print("PASS report rules add, disable, enable, delete")
 
+        assert any("拒绝、询问和完全允许请在智能体中设置" in gui.GetWindowText(h) for h in controls)
+        assert not any("业务操作逐次确认" in gui.GetWindowText(h) for h in controls)
         check_report_rules()
         jobs = pathlib.Path(d) / "SAPGUIStable/exports"
         jobs.mkdir(exist_ok=True)
@@ -709,7 +711,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             check_first_install(
                 main, controls, click, edit_text, pathlib.Path(d), release
             )
-        click("切换权限")
+        click("切换模式")
         modal = wait_for(
             lambda: next(
                 (h for h in windows() if gui.GetClassName(h) == "#32770"), None
@@ -838,7 +840,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
         print(
             "PASS exact preview bytes, no export writes, denied save, two distinct complete ZIPs"
         )
-        click("切换权限")
+        click("切换模式")
         modal = wait_for(
             lambda: next(
                 (h for h in windows() if gui.GetClassName(h) == "#32770"), None

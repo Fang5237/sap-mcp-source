@@ -30,7 +30,6 @@ func TestLargeWorkbook(t *testing.T) {
 				g.classic = classic
 				g.height = 35
 				g.values = map[int]string{sheetRows - 2: "00001234567890123456", sheetRows - 1: "1,234.50-", sheetRows: "15/12/2026", sheetRows + 1: "=1+1"}
-				c.confirm = func(string) bool { return true }
 				runtime.GC()
 				var m runtime.MemStats
 				var peak uint64

@@ -16,7 +16,6 @@ func TestSU3Structure(t *testing.T) {
 			}
 			entered, back, scanned := false, false, false
 			c.readonly = func() bool { return scenario == "readonly" || scenario == "locked" && scanned }
-			c.confirm = func(string) bool { t.Fatal("unexpected confirmation"); return false }
 			c.binding.sess = fake(func(m int16, k string, a ...any) (any, error) {
 				switch k {
 				case "StartTransaction":
@@ -88,17 +87,16 @@ func TestSU3Structure(t *testing.T) {
 				if !back || r["ok"] != true || r["count"] != 1 || r["transaction"] != "SESSION_MANAGER" {
 					t.Fatal(r)
 				}
-				asked := 0
-				c.confirm = func(string) bool { asked++; return false }
 				for _, label := range []string{"保存", "提交", "过账"} {
 					f.values["button.Text"] = label
-					if denied := c.secure(Request{"sap_press_button", []byte(`{"button_id":"B"}`)}); denied["code"] != "CONSENT_DENIED" {
-						t.Fatal(denied)
+					if result := c.secure(Request{"sap_press_button", []byte(`{"button_id":"B"}`)}); result["ok"] != true {
+						t.Fatal(result)
 					}
 				}
-				if asked != 3 || len(f.log) != 0 {
-					t.Fatal(asked, f.log)
+				if len(f.log) != 3 {
+					t.Fatal(f.log)
 				}
+
 			case "startUncertain":
 				if !entered || back || scanned || r["code"] != "QUERY_INTERRUPTED" || r["partial"] != true {
 					t.Fatal(r, entered, back, scanned)

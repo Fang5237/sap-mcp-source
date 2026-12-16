@@ -1,10 +1,12 @@
-SAP GUI Stable 2.0.0-rc.2 | Windows 同事版
+SAP GUI Stable 2.0.0-rc.3 | Windows 同事版
+
+WorkBuddy 用户请先检查会话权限。需要询问时，使用默认权限模式，并检查同一工具是否已被完全允许。5.13.1 的隔离测试中，跳过权限检查或同时匹配允许规则时，工具会直接执行。按键和按钮可能保存、提交或过账。 详见智能体权限设置.txt。
 
 一、首次使用
 1. 使用本人的 Windows 账号，在安装有 SAP GUI for Windows 的同一台电脑上运行。无需安装 Python、Go 或 Node.js。先安装要使用的 AI 客户端。使用前请确认公司允许该客户端处理相应 SAP 数据。
 2. 完全退出需要配置的客户端，含托盘中的 WorkBuddy。保留 SAP 窗口。将 ZIP 全部解压至本地，保持 bin 目录和安装程序.exe 同级。请通过可信渠道核对 ZIP 的 SHA-256。此包未做代码签名，如受公司策略限制请联系 IT。
 3. 推荐打开管理中心.exe，按使用手册.html 操作。也可双击安装程序.exe，选 1。回车选中检测到的全部客户端，或输入 codex,workbuddy,claude 中的一项或多项。程序按 SAP GUI 位数选择服务。32 位用 386，64 位用 amd64。64 位 Windows 也可能装了 32 位 SAP。
-4. 重新打开客户端并新建对话。服务名为 sap-gui-stable。只在确认程序来源、路径及用途后信任该服务。它包含有写入能力的工具，请保留操作确认。
+4. 重新打开客户端并新建对话。服务名为 sap-gui-stable。只在确认程序来源、路径及用途后信任该服务。工具调用由智能体决定是否放行。SAP 助手不再弹出操作确认。请在智能体中将通用按键、按钮、事务切换、明细读取和导出设为“询问”。若选择“完全允许”或客户端自动放行，保存、提交、过账和明细发送都可能直接执行。首次信任、安装维护和 SAP 自身提示仍可能出现。请阅读智能体权限设置.txt。
    Codex 可用 codex mcp get sap-gui-stable 查看配置。
    Claude Code 可用 claude mcp get sap-gui-stable 检查连接。
    WorkBuddy 进入“专家·技能·连接器”→“连接器”→“自定义连接器”→“我的 MCP”。首次连接可能需要单独信任。若列表为空，见常见问题。
@@ -14,7 +16,7 @@ SAP GUI Stable 2.0.0-rc.2 | Windows 同事版
 
 二、工具速查（辅助查询模式共 31 项）
 检查环境    sap_health_check、sap_list_instances、sap_list_connections
-建立连接    sap_connect_existing 使用已有窗口，按 engine_index、connection_index、session_index 选择。sap_connect 可以新建连接及登录，需要单独授权。
+建立连接    sap_connect_existing 使用已有窗口，按 engine_index、connection_index、session_index 选择。sap_connect 可以新建连接及登录，建议在客户端设为询问。
 释放连接    sap_disconnect 对外部窗口只解绑。对本工具新建的会话可能关闭窗口，先确认无未保存内容。
 读取信息    sap_get_session_info、sap_get_screen_info、sap_read_field、sap_read_table
 界面操作    sap_execute_transaction、sap_send_key、sap_press_button
@@ -24,9 +26,9 @@ SAP GUI Stable 2.0.0-rc.2 | Windows 同事版
 本地导出    sap_get_table_summary、sap_export_excel、sap_get_export_status、sap_cancel_export
 查询模板    sap_list_query_templates、sap_run_query_template
 
-辅助查询模式下，检查当前筛选条件和表格结构、汇总表格行数和技术列名、从主菜单进入 SU3 检查字段结构并返回，这三项固定查询无需助手弹窗确认。不会读取字段值或表格明细。辅助查询模式下，打开管理中心的「免确认查询」。可在唯一空闲会话的筛选页点「添加当前报表」，只识别程序和控件结构。也可手动填写系统、客户端和事务码（如 DEV、600、ZDEMO01），确认其仅用于查询后立即启用，无需再核对。仅影响本机当前 Windows 用户使用新版助手的客户端，可随时停用、启用或删除。匹配时从主菜单进入、填写标准筛选框、执行 F8 无需助手确认。已在筛选页时会保留现有条件，请核对后再执行。仅限带标准执行按钮的 1000 筛选页，自动识别还限定程序和字段。未匹配的事务、保存、提交、过账及向 AI 发送明细仍需逐次确认。运行期间请勿操作 SAP。遇到弹窗或流程中断，请先检查当前窗口，勿自动重试。可对助手说“请用 su3_structure 检查个人设置页面结构并返回主菜单”。
+在管理中心打开「报表查询规则」。可在唯一空闲会话的标准筛选页添加当前报表，或手动填写系统、客户端和事务码。请只添加纯查询报表。原有规则继续生效，支持停用和删除。规则用于识别页面和核对筛选条件，工具权限始终由智能体控制。已在筛选页时会保留原条件。批量填写后查看核对结果，出现不一致或页面变化请停止并检查 SAP。
 
 三、数据使用
-默认仅提供结构。include_details=true 须本机逐次确认，读表须选列且一次最多 1000 行。导出时优先使用本地 Excel，保持会话打开。请在管理中心查看导出位置和操作记录。更多说明请打开使用手册.html。
+默认仅提供结构。include_details=true 会将明细返回给智能体，读表须选列且一次最多 1000 行。导出时优先使用本地 Excel，保持会话打开。请在管理中心查看导出位置和操作记录。更多说明请打开使用手册.html。
 
-已授权查询支持填写、核对和勾选标准筛选条件。旧版自动采集的规则如缺少复选框，请重新添加当前报表。优先使用填写结果或 sap_check_query_fields 批量核对，避免逐项读取。确需原值时用 sap_read_fields 一次选择并确认。导出只发起一次，使用原 job_id 等待，完成后报告文件名和行数并停止。可在管理中心「最近导出」查看记录并打开目录。拒绝、超时或中断后请先核对，不要自动重试。
+已配置报表支持填写、核对和勾选标准筛选条件。旧版自动采集的规则如缺少复选框，请重新添加当前报表。优先使用填写结果或 sap_check_query_fields 批量核对，避免逐项读取。确需原值时用 sap_read_fields 一次读取选定字段。导出只发起一次，使用原 job_id 等待，完成后报告文件名和行数并停止。可在管理中心「最近导出」查看记录并打开目录。拒绝、超时或中断后请先核对，不要自动重试。

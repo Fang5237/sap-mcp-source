@@ -10,10 +10,11 @@ import (
 
 // Only fixed service metadata belongs here. Never serialize requests or responses.
 type auditEvent struct {
-	Reason string `json:"reason,omitempty"`
-	Job    string `json:"job_id,omitempty"`
-	State  string `json:"state,omitempty"`
-	Reused bool   `json:"reused,omitempty"`
+	AuthorizationSource string `json:"authorization_source,omitempty"`
+	Reason              string `json:"reason,omitempty"`
+	Job                 string `json:"job_id,omitempty"`
+	State               string `json:"state,omitempty"`
+	Reused              bool   `json:"reused,omitempty"`
 
 	Time     string `json:"time"`
 	Tool     string `json:"tool"`
@@ -21,9 +22,10 @@ type auditEvent struct {
 	Code     string `json:"code,omitempty"`
 	Session  string `json:"session,omitempty"`
 	Duration int64  `json:"duration_ms"`
-	Approved int    `json:"approved"`
-	Rejected int    `json:"rejected"`
-	Rows     int    `json:"rows"`
+	// Legacy local-dialog counters stay zero. The server cannot observe client approval decisions.
+	Approved int `json:"approved"`
+	Rejected int `json:"rejected"`
+	Rows     int `json:"rows"`
 }
 
 const auditCapacity int64 = 30 << 20
@@ -103,16 +105,16 @@ func appendAudit(dir string, now time.Time, event auditEvent, capacity int64) {
 	_, _ = f.Write(line)
 }
 
-func consentReason(name string) string {
+func operationReason(name string) string {
 	switch name {
 	case "sap_read_field", "sap_read_fields":
 		return "field_values"
 	case "sap_read_table":
 		return "table_values"
 	case "sap_send_key":
-		return "key_outside_rule"
+		return "key_operation"
 	case "sap_execute_transaction", "sap_set_field", "sap_set_batch_fields", "sap_select_checkbox":
-		return "rule_not_matched"
+		return "field_operation"
 	case "sap_export_excel":
 		return "local_export"
 	}

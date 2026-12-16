@@ -179,7 +179,7 @@ func TestBindingAndActions(t *testing.T) {
 	if r := f.run("select_checkbox", "{\"checkbox_id\":\"id\",\"selected\":false}"); r["selected"] != false || f.values["id"] != false {
 		t.Fatal(r)
 	}
-	if r := f.run("press_button", "{\"button_id\":\"btn\"}"); r["code"] != "CONSENT_DENIED" {
+	if r := f.run("press_button", "{\"button_id\":\"btn\"}"); r["code"] != "BUTTON_UNVERIFIED" {
 		t.Fatal(r)
 	}
 	if r := f.run("execute_transaction", "{\"tcode\":\"/nMM03\"}"); r["ok"] != true || f.log[len(f.log)-1] != "MM03" {
@@ -229,7 +229,6 @@ func TestOrderedBatchAndNoWriteReplay(t *testing.T) {
 		t.Fatal("transaction replayed")
 	}
 	f.c.readonly = func() bool { return false }
-	f.c.confirm = func(string) bool { return true }
 	if r = f.c.secure(Request{"sap_press_button", json.RawMessage(`{"button_id":"B"}`)}); r["ok"] != false || len(f.log) != 4 {
 		t.Fatal("button replayed")
 	}

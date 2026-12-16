@@ -18,7 +18,7 @@ func (c *controller) reportScreen(b *binding) (Result, error) {
 	return screen(b.sess)
 }
 
-// nil delegates to the usual per-operation confirmation. After any effect,
+// nil delegates to the standard validated tool execution. After any effect,
 // never fall through to a second execution, even on a COM timeout.
 func (c *controller) reportAction(n string, a args) Result {
 	b := c.binding

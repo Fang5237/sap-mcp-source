@@ -31,9 +31,8 @@ func TestZDEMO01(t *testing.T) {
 				t.Fatal(r)
 			}
 			c := f.c
-			asked, starts, sets, presses, checks := 0, 0, 0, 0, 0
+			starts, sets, presses, checks := 0, 0, 0, 0
 			entered := scenario != "ok" && scenario != "manual" && scenario != "startError"
-			c.confirm = func(string) bool { asked++; return false }
 			c.readonly = func() bool { return scenario == "readonly" }
 			f.modal = scenario == "modal"
 			c.binding.sess = fake(func(m int16, k string, a ...any) (any, error) {
@@ -121,54 +120,44 @@ func TestZDEMO01(t *testing.T) {
 						t.Fatal(r)
 					}
 				}
-				if starts != 1 || sets != 3 || presses != 2 || asked != 0 {
-					t.Fatal(starts, sets, presses, asked)
-				}
-				for _, r := range []Result{run("send_key", `{"key":"SAVE"}`), run("execute_transaction", `{"tcode":"ZDEMO01;OTHER"}`), run("set_field", `{"field_id":"wnd[0]/tbar[0]/okcd","value":"/nOTHER"}`), run("send_key", `{"key":"F8","window":"wnd[1]"}`)} {
-					if r["code"] != "CONSENT_DENIED" {
-						t.Fatal(r)
-					}
-				}
-				for _, rules := range [][]ReportRule{{{System: "DEV", Client: "600", Code: "ZDEMO01", Disabled: true}}, nil} {
-					if err := SaveReportRules(rules); err != nil {
-						t.Fatal(err)
-					}
-					if key()["code"] != "CONSENT_DENIED" || presses != 2 {
-						t.Fatal("revoked rule")
-					}
-				}
-				if asked != 6 {
-					t.Fatal(asked)
+				if starts != 1 || sets != 3 || presses != 2 {
+					t.Fatal(starts, sets, presses)
 				}
 				return
 			case "mixedBatch":
 				r := run("set_batch_fields", `{"fields":{"wnd[0]/usr/ctxtS_ERDAT-LOW":"a","wnd[0]/usr/txtOTHER":"b"}}`)
-				if r["partial"] != true || sets != 1 || asked != 1 {
-					t.Fatal(r, sets, asked)
+				if r["ok"] != true || sets != 1 || len(f.log) != 1 {
+					t.Fatal(r, sets)
 				}
 				return
 			case "startError":
-				if r := enter(); r["code"] != "QUERY_INTERRUPTED" || starts != 1 || asked != 0 {
+				if r := enter(); r["code"] != "QUERY_INTERRUPTED" || starts != 1 {
 					t.Fatal(r)
 				}
 				return
-			case "save", "submit", "post":
-				if click()["code"] != "CONSENT_DENIED" || key()["code"] != "CONSENT_DENIED" || asked != 2 {
-					t.Fatal(asked)
+			case "save", "submit", "post", "changedButton":
+				a, _ := parse(Request{"sap_press_button", []byte(`{"button_id":"wnd[0]/tbar[1]/btn[8]"}`)})
+				if x := c.reportAction("sap_press_button", a); x != nil && x["ok"] == true {
+					t.Fatal(x)
 				}
-			case "changedButton":
-				if key()["ok"] == true {
-					t.Fatal("button changed")
-				}
+
 			case "changed":
 				f.id.session = "changed"
 				if single()["code"] != "SESSION_CHANGED" {
 					t.Fatal("session")
 				}
 			default:
-				if single()["ok"] == true || key()["ok"] == true {
-					t.Fatal("unexpected action")
+				if scenario == "readonly" {
+					if single()["code"] != "READ_ONLY" {
+						t.Fatal("read-only")
+					}
+					break
 				}
+				a, _ := parse(Request{"sap_set_field", []byte(`{"field_id":"wnd[0]/usr/ctxtS_ERDAT-LOW","value":"1"}`)})
+				if x := c.reportAction("sap_set_field", a); x != nil && x["ok"] == true {
+					t.Fatal(x)
+				}
+
 			}
 			if sets+presses+starts != 0 || len(f.log) > 0 {
 				t.Fatal(sets, presses, starts, f.log)

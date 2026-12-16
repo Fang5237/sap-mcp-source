@@ -9,8 +9,8 @@ import (
 func extensions() []Spec {
 	job := Result{"job_id": str("当前客户端的导出任务编号")}
 	return []Spec{
-		tool("check_query_fields", "一次核对已授权报表的筛选条件，仅返回 matched、empty 和失败字段，不发送原值。优先使用填写结果，禁止逐项回读。", true, false, Result{"fields": Result{"type": "object", "additionalProperties": str("期望文本"), "minProperties": 1, "maxProperties": 100}}, "fields"),
-		tool("read_fields", "仅用户明确需要多项原值时一次确认并返回，拒绝后停止。普通查询请用 sap_check_query_fields。", true, false, Result{"field_ids": Result{"type": "array", "items": str("字段路径"), "minItems": 1, "maxItems": 20, "uniqueItems": true}}, "field_ids"),
+		tool("check_query_fields", "一次核对已配置报表的筛选条件，仅返回 matched、empty 和失败字段，不发送原值。优先使用填写结果，禁止逐项回读。", true, false, Result{"fields": Result{"type": "object", "additionalProperties": str("期望文本"), "minProperties": 1, "maxProperties": 100}}, "fields"),
+		tool("read_fields", "返回选定的多个原值，工具权限由客户端决定。普通查询请用 sap_check_query_fields。", true, false, Result{"field_ids": Result{"type": "array", "items": str("字段路径"), "minItems": 1, "maxItems": 20, "uniqueItems": true}}, "field_ids"),
 		tool("get_screen_tree", "查看活动窗口控件结构，不返回文本和值", true, false, controlParams(false)),
 		tool("find_control", "按关联标签、名称、技术路径或类型搜索，按匹配程度列出候选，不返回原文", true, false, controlParams(true), "query"),
 		tool("get_status_bar", "查看状态消息类别和编号", true, false, nil),
@@ -22,7 +22,7 @@ func extensions() []Spec {
 		tool("export_excel", "仅调用一次，随后用 sap_get_export_status 等待同一 job_id。completed 时报告文件名和行数并停止，禁止重复查询或导出", false, false, Result{"table_id": str("表格路径"), "columns": Result{"type": "array", "items": str("列名")}, "start_row": property("integer", "首行，从0开始"), "max_rows": property("integer", "最多行数，默认全部")}, "table_id"),
 		tool("get_export_status", "等待原任务，running 继续等待同一编号，终态立即停止。查看本次导出进度，仅 completed 且含 file_name 表示成功，failed 时查看 failure_code", true, false, Result{"job_id": job["job_id"], "wait_seconds": Result{"type": "integer", "minimum": 0, "maximum": 20, "default": 20, "description": "等待秒数，0 立即返回"}}, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
 		tool("list_query_templates", "列出内置查询模板", true, false, nil),
-		tool("run_query_template", "辅助查询模式下免确认检查结构。SU3 请用 su3_structure，从主菜单进入并返回。流程中断请人工核对，勿自动重试。", false, false, Result{
+		tool("run_query_template", "辅助查询模式下检查结构，工具权限由客户端决定。SU3 请用 su3_structure，从主菜单进入并返回。流程中断请人工核对，勿自动重试。", false, false, Result{
 			"template_id": Result{"type": "string", "enum": []string{"selection_overview", "table_inventory", "su3_structure"},
 				"description": "当前筛选字段与表格结构用 selection_overview，行数和技术列名用 table_inventory，从主菜单检查个人设置页面结构并返回用 su3_structure"},
 		}, "template_id"),

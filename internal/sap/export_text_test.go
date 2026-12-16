@@ -23,7 +23,6 @@ func sampleController(t *testing.T) (*controller, *fixture, string) {
 		t.Fatal(err)
 	}
 	c, g := tableController(t)
-	c.confirm = func(string) bool { return true }
 	return c, g, dir
 }
 

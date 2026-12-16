@@ -41,7 +41,7 @@ func main() {
 	labels := []string{"请选择 SAP 位数", setup.ArchLabel(arches[1]), setup.ArchLabel(arches[2])}
 	idx := max(0, slices.Index(arches, setup.DetectArch()))
 	refresh := func(note string) {
-		label := "辅助查询 · 已授权查询免确认，业务操作逐次确认"
+		label := "辅助查询 · 工具授权由智能体管理"
 		if sap.ReadOnly() {
 			label = "只读 · 已禁用业务操作"
 		}
@@ -145,7 +145,7 @@ func main() {
 			case "uninstall":
 				detail += "\r\n将移除所选客户端的托管配置，保留本地导出文件。"
 			}
-			if !confirm("当前权限为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
+			if !confirm("当前模式为" + mode.Text() + "。" + label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
 				return
 			}
 			var source string
@@ -168,7 +168,7 @@ func main() {
 						return
 					}
 					if key == "install" {
-						note := "配置已更新，请重启所选客户端。"
+						note := "配置已更新，请重启所选客户端。工具授权请在智能体内设置。"
 						runProbe(false, note+"\r\n")
 						return
 					}
@@ -201,7 +201,8 @@ func main() {
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{MinSize: Size{Height: 32, Width: 80}, Text: "卸载", OnClicked: action("uninstall", "卸载")}, HSpacer{}}}}},
 				Composite{AssignTo: &permissions, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{section("查询与导出"), HSpacer{}, Label{AssignTo: &mode, TextColor: teal}}},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "切换权限", OnClicked: func() {
+					Label{Text: "工具的拒绝、询问和完全允许请在智能体中设置。", TextColor: walk.RGB(68, 88, 116)},
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "切换模式", OnClicked: func() {
 						if !confirm("切换只读与辅助查询模式？更改适用于本机当前用户的新版服务。请重启客户端刷新工具。 ") {
 							return
 						}
@@ -209,8 +210,8 @@ func main() {
 							refresh("无法修改模式。")
 							return
 						}
-						refresh("已更新权限。")
-					}}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "免确认查询", OnClicked: func() { reportDialog(w) }}, PushButton{MinSize: Size{Height: 32, Width: 122}, Text: "选择导出位置", OnClicked: func() {
+						refresh("已更新模式。工具授权请在智能体内设置。")
+					}}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "报表查询规则", OnClicked: func() { reportDialog(w) }}, PushButton{MinSize: Size{Height: 32, Width: 122}, Text: "选择导出位置", OnClicked: func() {
 						d := walk.FileDialog{Title: "选择本机非共享目录"}
 						if ok, _ := d.ShowBrowseFolder(w); ok {
 							if setup.SetExportDir(d.FilePath) != nil {

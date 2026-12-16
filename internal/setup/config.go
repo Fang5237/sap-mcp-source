@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 	"github.com/tidwall/sjson"
 	"sap-gui-stable/internal/sap"
 )
@@ -41,7 +42,8 @@ func editCodex(old []byte, prev, target string) ([]byte, error) {
 		var expected struct {
 			Servers map[string]map[string]any `toml:"mcp_servers"`
 		}
-		if toml.Unmarshal([]byte(block(prev)), &expected) != nil || !reflect.DeepEqual(existing, expected.Servers[sap.Name]) {
+		managed, valid := codexManagedEntry(existing)
+		if toml.Unmarshal([]byte(block(prev)), &expected) != nil || !valid || !reflect.DeepEqual(managed, expected.Servers[sap.Name]) {
 			return nil, conflict
 		}
 		if prev == target {
@@ -51,13 +53,7 @@ func editCodex(old []byte, prev, target string) ([]byte, error) {
 			s = s[:i] + block(target) + s[j+len(end):]
 			target = ""
 		} else {
-			tail := s[j+len(end):]
-			if strings.HasPrefix(tail, "\r\n") {
-				tail = tail[2:]
-			} else {
-				tail = strings.TrimPrefix(tail, "\n")
-			}
-			s = s[:i] + tail
+			s = removeCodexServer(s, i)
 		}
 	} else if strings.Contains(s, begin) || strings.Contains(s, end) {
 		return nil, conflict
@@ -74,6 +70,110 @@ func editCodex(old []byte, prev, target string) ([]byte, error) {
 	}
 	return []byte(s), nil
 }
+
+// Native permissions belong to the client. The executable update changes only
+// the canonical managed block and keeps these settings verbatim.
+func codexManagedEntry(entry map[string]any) (map[string]any, bool) {
+	managed := make(map[string]any)
+	approval := func(v any) bool {
+		switch v {
+		case "auto", "prompt", "writes", "approve":
+			return true
+		}
+		return false
+	}
+	for name, value := range entry {
+		switch name {
+		case "enabled_tools", "disabled_tools":
+			items, ok := value.([]any)
+			if !ok {
+				return nil, false
+			}
+			for _, item := range items {
+				if s, ok := item.(string); !ok || strings.TrimSpace(s) == "" {
+					return nil, false
+				}
+			}
+		case "default_tools_approval_mode":
+			if !approval(value) {
+				return nil, false
+			}
+		case "tools":
+			entries, ok := value.(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			for _, item := range entries {
+				tool, ok := item.(map[string]any)
+				if !ok {
+					return nil, false
+				}
+				for k, v := range tool {
+					if k == "output_token_limit" {
+						if limit, ok := v.(int64); ok && limit >= 0 {
+							continue
+						}
+					} else if k == "approval_mode" && approval(v) {
+						continue
+					}
+					return nil, false
+				}
+			}
+		default:
+			managed[name] = value
+		}
+	}
+	return managed, true
+}
+
+// Uninstall removes this server's permission subtables with its transport.
+// Parsed table names handle quoted keys and multiline values without matching
+// strings inside values or rewriting unrelated TOML tables.
+func removeCodexServer(s string, marker int) string {
+	// Remove the marker before measuring table offsets. A user-owned permission
+	// subtable can precede the managed block, including immediately above it.
+	markerEnd := marker + len(begin)
+	if strings.HasPrefix(s[markerEnd:], "\r\n") {
+		markerEnd += 2
+	} else if strings.HasPrefix(s[markerEnd:], "\n") {
+		markerEnd++
+	}
+	s = s[:marker] + s[markerEnd:]
+	type span struct{ start, end int }
+	var ranges []span
+	var parser unstable.Parser
+	parser.Reset([]byte(s))
+	start, own := 0, false
+	for parser.NextExpression() {
+		n := parser.Expression()
+		if n.Kind != unstable.Table && n.Kind != unstable.ArrayTable {
+			continue
+		}
+		var keys []string
+		key := n.Key()
+		position := 0
+		for key.Next() {
+			if len(keys) == 0 {
+				position = int(key.Node().Raw.Offset)
+			}
+			keys = append(keys, string(key.Node().Data))
+		}
+		next := strings.LastIndex(s[:position], "\n") + 1
+		if own {
+			ranges = append(ranges, span{start, next})
+		}
+		start, own = next, len(keys) >= 2 && keys[0] == "mcp_servers" && keys[1] == sap.Name
+	}
+	if own {
+		ranges = append(ranges, span{start, len(s)})
+	}
+	for i := len(ranges) - 1; i >= 0; i-- {
+		r := ranges[i]
+		s = s[:r.start] + s[r.end:]
+	}
+	return s
+}
+
 func block(target string) string {
 	b, _ := json.Marshal(target)
 	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = [\"serve\"]\nstartup_timeout_sec = 20\ntool_timeout_sec = 135\nenabled = true\n%s", begin, sap.Name, b, end)

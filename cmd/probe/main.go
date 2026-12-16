@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,10 @@ func (p probe) call(name string, args sap.Result, expect string) (sap.Result, er
 	if e != nil {
 		return nil, fmt.Errorf("protocol error in %s", name)
 	}
+	return validateResult(res, name, expect)
+}
+
+func validateResult(res *mcp.CallToolResult, name, expect string) (sap.Result, error) {
 	var r sap.Result
 	if len(res.Content) != 1 {
 		return nil, fmt.Errorf("invalid content for %s", name)
@@ -47,7 +52,7 @@ func (p probe) call(name string, args sap.Result, expect string) (sap.Result, er
 		return nil, errors.New("missing structured content")
 	}
 	if expect != "" {
-		if !res.IsError || r["code"] != expect {
+		if !res.IsError || r["code"] != expect || r["terminal"] != true || r["next_action"] != "stop" {
 			return nil, fmt.Errorf("%s expected %s got %v", name, expect, r["code"])
 		}
 	} else if res.IsError || r["ok"] != true {
@@ -55,6 +60,42 @@ func (p probe) call(name string, args sap.Result, expect string) (sap.Result, er
 	}
 	fmt.Println("PASS", name, expect)
 	return r, nil
+}
+
+// Only inspect the two synthetic calls made in the probe's private profile.
+func checkClientAudit() error {
+	paths, err := filepath.Glob(filepath.Join(sap.Home(), "audit", "*.jsonl"))
+	if err != nil {
+		return err
+	}
+	want := map[string]string{"sap_get_screen_info": "NOT_CONNECTED", "sap_connect_existing": "INVALID_ARGUMENT"}
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		lines := bufio.NewScanner(f)
+		for lines.Scan() {
+			var e struct {
+				Tool, Code         string
+				Source             string `json:"authorization_source"`
+				Approved, Rejected int
+			}
+			if json.Unmarshal(lines.Bytes(), &e) != nil || want[e.Tool] == "" || want[e.Tool] != e.Code || e.Source != "client" || e.Approved != 0 || e.Rejected != 0 {
+				return errors.New("unexpected client authorization audit event")
+			}
+			delete(want, e.Tool)
+		}
+		if err := lines.Err(); err != nil {
+			return err
+		}
+	}
+	if len(want) != 0 {
+		return errors.New("missing client authorization audit events")
+	}
+	fmt.Println("PASS isolated client authorization audit, no local approvals")
+	return nil
 }
 func run(exe string, live bool) error {
 	if !live {
@@ -107,6 +148,9 @@ func run(exe string, live bool) error {
 		return e
 	}
 	if !live {
+		if e = checkClientAudit(); e != nil {
+			return e
+		}
 		if e = os.MkdirAll(sap.Home(), 0700); e != nil {
 			return e
 		}
@@ -114,8 +158,11 @@ func run(exe string, live bool) error {
 			return e
 		}
 		denied, e := a.session.CallTool(ctx, &mcp.CallToolParams{Name: "sap_run_query_template", Arguments: sap.Result{"template_id": "selection_overview"}})
-		if e != nil || !denied.IsError {
-			return fmt.Errorf("mode switch failed")
+		if e != nil {
+			return e
+		}
+		if _, e = validateResult(denied, "sap_run_query_template", "READ_ONLY"); e != nil {
+			return fmt.Errorf("mode switch failed: %w", e)
 		}
 		locked, e := start()
 		if e != nil {

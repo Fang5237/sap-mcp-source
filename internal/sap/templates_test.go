@@ -16,7 +16,6 @@ func TestTemplates(t *testing.T) {
 		}
 		return orig.invoke(m, k, a...)
 	})
-	c.confirm = func(string) bool { t.Fatal("unexpected template prompt"); return false }
 	run := func(id string) Result {
 		b, _ := json.Marshal(Result{"template_id": id})
 		return c.secure(Request{"sap_run_query_template", b})
