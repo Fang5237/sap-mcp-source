@@ -2,9 +2,13 @@ package sap
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/sys/windows"
+	"hash"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,6 +36,11 @@ func exceedsCellLimit(s string) bool {
 }
 
 type exportJob struct {
+	key                    [32]byte
+	guard                  *lease
+	checksum, content      string
+	hasher                 hash.Hash
+	updated                time.Time
 	started                time.Time
 	session                string
 	metadata               []Result
@@ -53,24 +62,36 @@ func (j *exportJob) close(state string) {
 		j.book = nil
 		j.stream = nil
 	}
-	recordAudit(auditEvent{Tool: "export_" + state, Code: j.failureCode, OK: state == "completed", Rows: j.rows, Session: j.session, Duration: time.Since(j.started).Milliseconds()})
+	j.updated = time.Now()
+	if state == "completed" {
+		j.checksum = j.record().digest()
+	}
+	if j.guard != nil {
+		if j.record().save() != nil {
+			recordAudit(auditEvent{Tool: "history_error", Job: j.id})
+			if state == "completed" {
+				// A workbook may already exist. Never claim verified delivery or retry.
+				state, j.state, j.failureCode = "failed", "failed", "HISTORY_WRITE"
+			}
+		}
+		j.guard.close()
+	}
+	recordAudit(auditEvent{Job: j.id, State: state, Tool: "export_" + state, Code: j.failureCode, OK: state == "completed", Rows: j.rows, Session: j.session, Duration: time.Since(j.started).Milliseconds()})
 }
 func (c *controller) jobStatus(id string, cancel bool) Result {
-	j := c.job
-	if j == nil || j.id != id {
-		return Failure("UNKNOWN_JOB", "找不到任务")
+	if j := c.job; j != nil && j.id == id {
+		if cancel {
+			j.close("cancelled")
+		}
+		return j.record().status()
 	}
-	if cancel {
-		j.close("cancelled")
+	if r, ok := loadRecord(id); ok {
+		if cancel && r.State == "running" {
+			return Failure("OTHER_WORKER", "请在原客户端取消")
+		}
+		return r.status()
 	}
-	r := Result{"job_id": id, "state": j.state, "rows": j.rows, "total_rows": j.limit}
-	if j.state == "completed" {
-		r["file_name"] = j.filename
-	}
-	if j.state == "failed" {
-		r["failure_code"] = j.failureCode
-	}
-	return Success(r)
+	return Failure("UNKNOWN_JOB", "找不到任务")
 }
 func (c *controller) startExport(a args) Result {
 	dir := ExportDir()
@@ -92,11 +113,21 @@ func (c *controller) startExport(a args) Result {
 	if e != nil {
 		return failure(e)
 	}
+	key := exportKey(a, dir, c.revision)
+	copyArgs := a
+	copyArgs.integers = maps.Clone(a.integers)
+	if v := c.reuseExport(copyArgs, key, before, total, limit, cols, r["column_info"].([]Result)); v != nil {
+		return v
+	}
 	selection := fmt.Sprintf("%q", cols)
 	if len(a.columns) == 0 {
 		selection = fmt.Sprintf("全部 %d 列", len(cols))
 	}
-	if d := c.authorize("sap_export_excel", fmt.Sprintf("仅导出至本机 %q，表格 %q，从第 %d 行开始（从 0 计），共 %d 行，列 %s。请确认目录未共享。", dir, a.s("table_id"), a.i("start_row"), limit, selection)); d != nil {
+	warning := ""
+	if len(c.completed) > 0 {
+		warning = "已有导出记录，本次未确认与旧文件相同。确定重新导出？ "
+	}
+	if d := c.authorize("sap_export_excel", warning+fmt.Sprintf("仅导出至本机 %q，表格 %q，从第 %d 行开始（从 0 计），共 %d 行，列 %s。请确认目录未共享。", dir, a.s("table_id"), a.i("start_row"), limit, selection)); d != nil {
 		return d
 	}
 	if ExportDir() != dir || os.MkdirAll(dir, 0700) != nil || !LocalDirectory(dir) {
@@ -105,6 +136,15 @@ func (c *controller) startExport(a args) Result {
 	a.columnsOnly = false
 	a.columns = cols
 	j := &exportJob{started: time.Now(), session: c.auditSession, id: "SAP-" + rand.Text(), state: "running", args: a, total: total, limit: limit, dir: dir, screen: before, book: excelize.NewFile()}
+	j.key = key
+	j.hasher = sha256.New()
+	j.updated = j.started
+	j.guard, e = claim("export-" + j.id)
+	if e != nil || j.record().save() != nil {
+		j.guard.close()
+		j.book.Close()
+		return Failure("HISTORY_WRITE", "导出记录不可用")
+	}
 	c.job = j
 	j.metadata = r["column_info"].([]Result)
 	if !j.newSheet() {
@@ -225,6 +265,9 @@ func (c *controller) page(j *exportJob) string {
 		if row["_absolute_row_index"] != a.i("start_row") {
 			return "TABLE_CHANGED"
 		}
+		if j.hasher != nil && json.NewEncoder(j.hasher).Encode(row) != nil {
+			return "EXPORT_READ"
+		}
 		line := make([]any, len(a.columns))
 		for i, k := range a.columns {
 			v := row[k]
@@ -247,6 +290,12 @@ func (c *controller) page(j *exportJob) string {
 		a.integers["start_row"]++
 	}
 	if j.rows < j.limit {
+		if j.guard != nil && time.Since(j.updated) > 3*time.Second {
+			j.updated = time.Now()
+			if j.record().save() != nil {
+				return "HISTORY_WRITE"
+			}
+		}
 		return ""
 	}
 	fp, e = c.fingerprint()
@@ -262,7 +311,22 @@ func (c *controller) page(j *exportJob) string {
 	if code := j.save(); code != "" {
 		return code
 	}
+	if j.hasher != nil {
+		j.content = fmt.Sprintf("%x", j.hasher.Sum(nil))
+	}
 	j.close("completed")
+	if j.state != "completed" {
+		return j.failureCode
+	}
+	if c.completed == nil {
+		c.completed = map[[32]byte]*exportJob{}
+	}
+	for key, old := range c.completed {
+		if time.Since(old.updated) > 10*time.Minute {
+			delete(c.completed, key)
+		}
+	}
+	c.completed[j.key] = j
 	return ""
 }
 

@@ -10,6 +10,11 @@ import (
 
 // Only fixed service metadata belongs here. Never serialize requests or responses.
 type auditEvent struct {
+	Reason string `json:"reason,omitempty"`
+	Job    string `json:"job_id,omitempty"`
+	State  string `json:"state,omitempty"`
+	Reused bool   `json:"reused,omitempty"`
+
 	Time     string `json:"time"`
 	Tool     string `json:"tool"`
 	OK       bool   `json:"ok"`
@@ -96,4 +101,20 @@ func appendAudit(dir string, now time.Time, event auditEvent, capacity int64) {
 	}
 	defer f.Close()
 	_, _ = f.Write(line)
+}
+
+func consentReason(name string) string {
+	switch name {
+	case "sap_read_field", "sap_read_fields":
+		return "field_values"
+	case "sap_read_table":
+		return "table_values"
+	case "sap_send_key":
+		return "key_outside_rule"
+	case "sap_execute_transaction", "sap_set_field", "sap_set_batch_fields", "sap_select_checkbox":
+		return "rule_not_matched"
+	case "sap_export_excel":
+		return "local_export"
+	}
+	return "action"
 }

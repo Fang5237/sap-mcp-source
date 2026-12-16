@@ -37,7 +37,12 @@ func (c *controller) reportAction(n string, a args) Result {
 		if !transactionID.MatchString(code) {
 			return nil
 		}
-	case "sap_set_field":
+	case "sap_select_checkbox":
+		id = relative(a.s("checkbox_id"))
+		if !reportCheck.MatchString(id) {
+			return nil
+		}
+	case "sap_set_field", "verify_filter":
 		id = relative(a.s("field_id"))
 		if !reportFilter.MatchString(id) {
 			return nil
@@ -104,7 +109,8 @@ func (c *controller) reportAction(n string, a args) Result {
 	if !rule.selection(r) {
 		return nil
 	}
-	if n == "sap_set_field" && ((rule.Program != "" && !slices.Contains(rule.Fields, id)) || !hasExecute(b)) {
+	filter := n == "sap_set_field" || n == "sap_select_checkbox" || n == "verify_filter"
+	if filter && ((rule.Program != "" && !slices.Contains(rule.Fields, id)) || !hasExecute(b)) {
 		return nil
 	}
 	target, err := find(b.sess, id)
@@ -115,7 +121,11 @@ func (c *controller) reportAction(n string, a args) Result {
 	if text(target, "Id") != b.id.id+"/"+id {
 		return stop()
 	}
-	if n == "sap_set_field" {
+	if n == "sap_select_checkbox" {
+		if text(target, "Type") != "GuiCheckBox" {
+			return stop()
+		}
+	} else if filter {
 		typ := "GuiCTextField"
 		if strings.HasPrefix(id, "wnd[0]/usr/txt") {
 			typ = "GuiTextField"
@@ -139,14 +149,46 @@ func (c *controller) reportAction(n string, a args) Result {
 	if !unchanged() {
 		return blocked()
 	}
-	if n == "sap_set_field" {
-		if !hasExecute(b) {
+	if filter {
+		if !hasExecute(b) || text(target, "Id") != b.id.id+"/"+id || !unchanged() {
 			return stop()
 		}
-		if do(target, set, "Text", a.s("value")) != nil {
+		if n == "sap_select_checkbox" {
+			if do(target, set, "Selected", a.selected) != nil {
+				return interrupted()
+			}
+			v, e := scalar(target, get, "Selected")
+			if e != nil || v != a.selected {
+				return interrupted()
+			}
+			after, e := c.reportScreen(b)
+			if e != nil || !rule.selection(after) || after["title"] != r["title"] || after["program"] != r["program"] || !unchanged() {
+				return interrupted()
+			}
+			return Success(Result{"selected": a.selected, "matched": true})
+		}
+		if n == "sap_set_field" && do(target, set, "Text", a.s("value")) != nil {
 			return interrupted()
 		}
-		return Success(Result{"field_id": a.s("field_id"), "set": true})
+		v, e := scalar(target, get, "Text")
+		if e != nil {
+			return interrupted()
+		}
+		after, e := c.reportScreen(b)
+		if e != nil || !rule.selection(after) || after["title"] != r["title"] || after["program"] != r["program"] || !unchanged() {
+			return interrupted()
+		}
+		actual, ok := v.(string)
+		if !ok {
+			return interrupted()
+		}
+		matched := actual == a.s("value")
+		if !matched && n == "sap_set_field" {
+			out := Failure("FILTER_MISMATCH", "筛选条件与预期不一致，请在 SAP 核对后再继续。")
+			out["matched"], out["empty"], out["partial"], out["failed_field"] = false, actual == "", true, a.s("field_id")
+			return out
+		}
+		return Success(Result{"field_id": a.s("field_id"), "set": n == "sap_set_field", "matched": matched, "empty": actual == ""})
 	}
 	if !reportExecuteButton(target) || text(target, "Id") != b.id.id+"/"+id || !unchanged() {
 		return stop()

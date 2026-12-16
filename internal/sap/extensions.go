@@ -3,11 +3,14 @@ package sap
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 func extensions() []Spec {
 	job := Result{"job_id": str("当前客户端的导出任务编号")}
 	return []Spec{
+		tool("check_query_fields", "一次核对已授权报表的筛选条件，仅返回 matched、empty 和失败字段，不发送原值。优先使用填写结果，禁止逐项回读。", true, false, Result{"fields": Result{"type": "object", "additionalProperties": str("期望文本"), "minProperties": 1, "maxProperties": 100}}, "fields"),
+		tool("read_fields", "仅用户明确需要多项原值时一次确认并返回，拒绝后停止。普通查询请用 sap_check_query_fields。", true, false, Result{"field_ids": Result{"type": "array", "items": str("字段路径"), "minItems": 1, "maxItems": 20, "uniqueItems": true}}, "field_ids"),
 		tool("get_screen_tree", "查看活动窗口控件结构，不返回文本和值", true, false, controlParams(false)),
 		tool("find_control", "按关联标签、名称、技术路径或类型搜索，按匹配程度列出候选，不返回原文", true, false, controlParams(true), "query"),
 		tool("get_status_bar", "查看状态消息类别和编号", true, false, nil),
@@ -16,8 +19,8 @@ func extensions() []Spec {
 		tool("get_selection_screen", "列出筛选字段和复选框", true, false, controlParams(false)),
 		tool("wait_ready", "等待当前会话就绪", true, false, nil),
 		tool("get_table_summary", "查看表格行数和技术列名", true, false, Result{"table_id": str("表格路径")}, "table_id"),
-		tool("export_excel", "确认后在本机导出表格，轮询进度，不向 AI 返回单元格", false, false, Result{"table_id": str("表格路径"), "columns": Result{"type": "array", "items": str("列名")}, "start_row": property("integer", "首行，从0开始"), "max_rows": property("integer", "最多行数，默认全部")}, "table_id"),
-		tool("get_export_status", "查看本次导出进度，仅 completed 且含 file_name 表示成功，failed 时查看 failure_code", true, false, job, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
+		tool("export_excel", "仅调用一次，随后用 sap_get_export_status 等待同一 job_id。completed 时报告文件名和行数并停止，禁止重复查询或导出", false, false, Result{"table_id": str("表格路径"), "columns": Result{"type": "array", "items": str("列名")}, "start_row": property("integer", "首行，从0开始"), "max_rows": property("integer", "最多行数，默认全部")}, "table_id"),
+		tool("get_export_status", "等待原任务，running 继续等待同一编号，终态立即停止。查看本次导出进度，仅 completed 且含 file_name 表示成功，failed 时查看 failure_code", true, false, Result{"job_id": job["job_id"], "wait_seconds": Result{"type": "integer", "minimum": 0, "maximum": 20, "default": 20, "description": "等待秒数，0 立即返回"}}, "job_id"), tool("cancel_export", "停止本次导出并清理临时文件", false, false, job, "job_id"),
 		tool("list_query_templates", "列出内置查询模板", true, false, nil),
 		tool("run_query_template", "辅助查询模式下免确认检查结构。SU3 请用 su3_structure，从主菜单进入并返回。流程中断请人工核对，勿自动重试。", false, false, Result{
 			"template_id": Result{"type": "string", "enum": []string{"selection_overview", "table_inventory", "su3_structure"},
@@ -30,13 +33,41 @@ func (c *controller) extension(n string, a args) Result {
 	case "sap_list_query_templates":
 		return Success(Result{"templates": []Result{{"id": "selection_overview", "name": "当前查询条件与表格结构"}, {"id": "table_inventory", "name": "汇总当前窗口各表行数和技术列名"}, {"id": "su3_structure", "name": "从 SAP 主菜单进入 SU3，检查字段结构并返回，不读值"}}})
 	case "sap_get_export_status", "sap_cancel_export":
-		return c.jobStatus(a.s("job_id"), n == "sap_cancel_export")
+		id := a.s("job_id")
+		if n == "sap_get_export_status" {
+			wait, ok := a.integers["wait_seconds"]
+			if !ok {
+				wait = 20
+			}
+			until := time.Now().Add(time.Duration(wait) * time.Second)
+			for time.Now().Before(until) {
+				if c.job == nil || c.job.id != id {
+					r, ok := loadRecord(id)
+					if !ok || r.State != "running" {
+						break
+					}
+					pump()
+					time.Sleep(min(200*time.Millisecond, time.Until(until)))
+					continue
+				}
+				if c.job.state != "running" {
+					break
+				}
+				pump()
+				c.advance()
+			}
+		}
+		return c.jobStatus(id, n == "sap_cancel_export")
 	}
 	if e := c.check(); e != nil {
 		return failure(e)
 	}
 	s := c.binding.sess
 	switch n {
+	case "sap_check_query_fields":
+		return c.checkFields(a)
+	case "sap_read_fields":
+		return c.readFields(a)
 	case "sap_wait_ready":
 		return Success(Result{"ready": true})
 	case "sap_get_table_summary":

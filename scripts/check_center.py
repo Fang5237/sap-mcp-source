@@ -212,7 +212,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         mutex.Close()
     print("PASS concurrent installation refused before writes")
     answer("安装 / 修复", "386")
-    expect("29 项工具")
+    expect("31 项工具")
     first = installed_program()
     assert first.read_bytes() == program
     saved = state.read_bytes()
@@ -242,7 +242,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     expect("没有上一版本")
     select(["Codex"], 2)
     answer("安装 / 修复", "amd64")
-    expect("29 项工具")
+    expect("31 项工具")
     second = installed_program()
     assert first != second and first.exists()
     answer("回退上一版", "新版保护")
@@ -276,7 +276,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         "PASS denied config directory, intact peer and state, no staging files, retained export sentinel"
     )
     answer("安装 / 修复", "codex、workbuddy、claude")
-    expect("29 项工具")
+    expect("31 项工具")
     assert all(p.is_file() for p in peers)
     expect("Codex、WorkBuddy、Claude Code 配置和程序完整。MCP 本机握手通过")
     expect("本机自检无法确认客户端已连接")
@@ -437,7 +437,7 @@ def check_navigation(main, controls, *, assisted=False):
         "选择导出位置",
         "本机自检",
         "检查 SAP",
-        "导出目录",
+        "最近导出",
         "操作记录",
         "诊断包",
         "离线手册",
@@ -680,6 +680,30 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             print("PASS report rules add, disable, enable, delete")
 
         check_report_rules()
+        jobs = pathlib.Path(d) / "SAPGUIStable/exports"
+        jobs.mkdir(exist_ok=True)
+        job_id = "SAP-" + "A" * 26
+        (pathlib.Path(d) / (job_id + ".xlsx")).write_bytes(b"fixture")
+        (jobs / (job_id + ".json")).write_text(json.dumps(dict(
+            ID=job_id, File=job_id + ".xlsx", Directory=d, Rows=1662, Total=1662,
+            Updated="2026-12-16T11:10:22+08:00", State="completed")), encoding="utf8")
+        click("最近导出")
+        history = wait_for(lambda: next((h for h in windows() if gui.GetWindowText(h) == "最近导出"), None))
+        history_controls = []
+        gui.EnumChildWindows(history, owned, history_controls)
+        assert {"打开所选目录", "打开当前目录"} <= {gui.GetWindowText(h) for h in history_controls}
+        history_list = next(h for h in history_controls if gui.GetClassName(h).lower()=="listbox")
+        assert gui.SendMessage(history_list, win32con.LB_GETCOUNT, 0, 0)==1
+        line = ctypes.create_unicode_buffer(512)
+        send = ctypes.windll.user32.SendMessageW
+        length = send(ctypes.c_void_p(history_list), win32con.LB_GETTEXTLEN, 0, 0)
+        assert 0 < length < len(line)
+        send(ctypes.c_void_p(history_list), win32con.LB_GETTEXT, 0, ctypes.byref(line))
+        assert all(part in line.value for part in ("已导出", "1662 / 1662", job_id + ".xlsx")), line.value
+        snapshot(history, "center-exports.png")
+        gui.PostMessage(history, win32con.WM_CLOSE, 0, 0)
+        wait_for(lambda: not gui.IsWindow(history))
+        print("PASS recent export dialog")
         check_navigation(main, controls, assisted=True)
         if not options.dev:
             check_first_install(
@@ -698,7 +722,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
 
         wait_for(
             lambda: any(
-                "MCP 本机握手通过，21 项工具" in edit_text(h)
+                "MCP 本机握手通过，22 项工具" in edit_text(h)
                 and "本机自检无法确认客户端已连接" in edit_text(h)
                 for h in controls
                 if gui.GetClassName(h).lower() == "edit"
@@ -728,7 +752,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
                     text = edit_text(h)
                     if "未通过检查" in text:
                         raise AssertionError(text.split("\r\n\r\n")[0])
-                    if "配置已更新" in text and "21 项工具" in text:
+                    if "配置已更新" in text and "22 项工具" in text:
                         return True
                 return False
 
@@ -766,7 +790,7 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
             content = message[len(prefix) : -len(suffix)]
             assert "如提示信任" not in content and ".exe" not in content.lower()
             assert (
-                "预期 21 项工具" in content
+                "预期 22 项工具" in content
                 and d not in content
                 and "尚未创建" in content
             )

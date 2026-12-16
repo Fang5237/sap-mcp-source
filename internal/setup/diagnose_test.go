@@ -100,13 +100,13 @@ func TestCheckClients(t *testing.T) {
 func TestSettings(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LOCALAPPDATA", dir)
-	if sap.ReadOnly() || len(sap.VisibleTools()) != 29 {
+	if sap.ReadOnly() || len(sap.VisibleTools()) != 31 {
 		t.Fatal("default mode")
 	}
 	if e := SetReadOnly(true); e != nil || !sap.ReadOnly() {
 		t.Fatal(e)
 	}
-	blocked := strings.Fields("sap_connect sap_execute_transaction sap_send_key sap_set_field sap_set_batch_fields sap_press_button sap_select_checkbox sap_run_query_template")
+	blocked := strings.Fields("sap_check_query_fields sap_connect sap_execute_transaction sap_send_key sap_set_field sap_set_batch_fields sap_press_button sap_select_checkbox sap_run_query_template")
 	for _, v := range sap.VisibleTools() {
 		if slices.Contains(blocked, v.Name) {
 			t.Fatal(v.Name)

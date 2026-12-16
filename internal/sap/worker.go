@@ -19,7 +19,12 @@ func Worker(input io.Reader, output io.Writer) error {
 	defer ole.CoUninitialize()
 	c := newController()
 	defer c.drop()
-	defer func() { c.job.close("cancelled") }()
+	defer func() {
+		if c.job != nil && c.job.state == "running" {
+			c.job.failureCode = "WORKER_EXIT"
+			c.job.close("interrupted")
+		}
+	}()
 	requests := make(chan Request)
 	done := make(chan struct{})
 	defer close(done)
@@ -51,6 +56,7 @@ func Worker(input io.Reader, output io.Writer) error {
 				return nil
 			}
 			started := time.Now()
+			c.reason = ""
 			c.approved, c.rejected = 0, 0
 			if c.binding == nil {
 				c.auditSession = ""
@@ -64,7 +70,10 @@ func Worker(input io.Reader, output io.Writer) error {
 					}
 					ok, _ := response["ok"].(bool)
 					code, _ := response["code"].(string)
-					recordAudit(auditEvent{Tool: req.Name, OK: ok, Code: code, Session: c.auditSession, Approved: c.approved, Rejected: c.rejected, Rows: rows, Duration: time.Since(started).Milliseconds()})
+					job, _ := response["job_id"].(string)
+					state, _ := response["state"].(string)
+					reused, _ := response["reused"].(bool)
+					recordAudit(auditEvent{Reason: c.reason, Job: job, State: state, Reused: reused, Tool: req.Name, OK: ok, Code: code, Session: c.auditSession, Approved: c.approved, Rejected: c.rejected, Rows: rows, Duration: time.Since(started).Milliseconds()})
 					break
 				}
 			}

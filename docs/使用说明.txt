@@ -1,4 +1,4 @@
-SAP GUI Stable 2.0.0-rc.1 | Windows 同事版
+SAP GUI Stable 2.0.0-rc.2 | Windows 同事版
 
 一、首次使用
 1. 使用本人的 Windows 账号，在安装有 SAP GUI for Windows 的同一台电脑上运行。无需安装 Python、Go 或 Node.js。先安装要使用的 AI 客户端。使用前请确认公司允许该客户端处理相应 SAP 数据。
@@ -12,7 +12,7 @@ SAP GUI Stable 2.0.0-rc.1 | Windows 同事版
 
 请只调用 sap_health_check 和 sap_list_connections。若有多个已登录窗口，请先让我选择。用 sap_connect_existing 绑定指定窗口，只读取会话与屏幕信息，最后用 sap_disconnect 解绑。不要登录、切换事务、按键、填表或提交。
 
-二、工具速查（辅助查询模式共 29 项）
+二、工具速查（辅助查询模式共 31 项）
 检查环境    sap_health_check、sap_list_instances、sap_list_connections
 建立连接    sap_connect_existing 使用已有窗口，按 engine_index、connection_index、session_index 选择。sap_connect 可以新建连接及登录，需要单独授权。
 释放连接    sap_disconnect 对外部窗口只解绑。对本工具新建的会话可能关闭窗口，先确认无未保存内容。
@@ -28,3 +28,5 @@ SAP GUI Stable 2.0.0-rc.1 | Windows 同事版
 
 三、数据使用
 默认仅提供结构。include_details=true 须本机逐次确认，读表须选列且一次最多 1000 行。导出时优先使用本地 Excel，保持会话打开。请在管理中心查看导出位置和操作记录。更多说明请打开使用手册.html。
+
+已授权查询支持填写、核对和勾选标准筛选条件。旧版自动采集的规则如缺少复选框，请重新添加当前报表。优先使用填写结果或 sap_check_query_fields 批量核对，避免逐项读取。确需原值时用 sap_read_fields 一次选择并确认。导出只发起一次，使用原 job_id 等待，完成后报告文件名和行数并停止。可在管理中心「最近导出」查看记录并打开目录。拒绝、超时或中断后请先核对，不要自动重试。

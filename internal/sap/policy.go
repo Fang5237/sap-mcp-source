@@ -25,7 +25,7 @@ func Allowed(name string, ro bool) bool {
 		return true
 	}
 	switch name {
-	case "sap_health_check", "sap_list_instances", "sap_list_connections", "sap_connect_existing", "sap_disconnect", "sap_get_session_info", "sap_get_screen_info", "sap_read_field", "sap_read_table", "sap_get_screen_tree", "sap_find_control", "sap_get_status_bar", "sap_get_popup", "sap_list_tables", "sap_get_selection_screen", "sap_wait_ready", "sap_get_table_summary", "sap_export_excel", "sap_get_export_status", "sap_cancel_export", "sap_list_query_templates":
+	case "sap_health_check", "sap_list_instances", "sap_list_connections", "sap_connect_existing", "sap_disconnect", "sap_get_session_info", "sap_get_screen_info", "sap_read_field", "sap_read_fields", "sap_read_table", "sap_get_screen_tree", "sap_find_control", "sap_get_status_bar", "sap_get_popup", "sap_list_tables", "sap_get_selection_screen", "sap_wait_ready", "sap_get_table_summary", "sap_export_excel", "sap_get_export_status", "sap_cancel_export", "sap_list_query_templates":
 		return true
 	}
 	return false
@@ -95,6 +95,7 @@ func (c *controller) authorize(name, body string) Result {
 			return failure(e)
 		}
 	}
+	c.reason = consentReason(name)
 	visible, _, _ := strings.Cut(before, "\n标题")
 	if !c.ask(visible + "\n\n" + body) {
 		return denied()
@@ -191,8 +192,15 @@ func publicResult(r Result) Result {
 		case "set":
 			if fields, ok := v.(Result); ok {
 				safe := Result{}
-				for id := range fields {
+				for id, item := range fields {
 					safe[id] = Result{"set": true}
+					if row, ok := item.(Result); ok {
+						for _, key := range []string{"empty", "matched"} {
+							if b, ok := row[key].(bool); ok {
+								safe[id].(Result)[key] = b
+							}
+						}
+					}
 				}
 				out[k] = safe
 			} else if v == true {
@@ -202,7 +210,7 @@ func publicResult(r Result) Result {
 			if cols, ok := v.([]string); ok {
 				out[k] = cols
 			}
-		case "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "next_offset", "scan_incomplete", "match_kind", "range_role", "required", "truncated", "popup", "ready", "job_id", "state", "rows", "failure_code", "file_name", "count":
+		case "ok", "code", "hresult", "index", "engine_index", "connection_index", "session_count", "logged_in", "current", "in_use", "available", "transaction", "program", "screen_number", "session_number", "system", "client", "active_window", "message_type", "message_id", "message_number", "current_elevated", "item", "detail", "disconnected", "closed", "partial", "failed_field", "selected", "field_id", "type", "details_withheld", "table_type", "table_id", "total_rows", "name", "start_row", "rows_returned", "has_more", "next_start_row", "cell_error_count", "row", "column", "size_limited", "restore_warning", "id", "depth", "next_offset", "scan_incomplete", "match_kind", "range_role", "required", "truncated", "popup", "ready", "job_id", "state", "rows", "failure_code", "file_name", "count", "matched", "empty", "next_action", "terminal", "reused":
 			switch v.(type) {
 			case string, bool, int, int32, int64, uint32, float64, nil:
 				out[k] = v
@@ -214,6 +222,16 @@ func publicResult(r Result) Result {
 func (c *controller) secure(req Request) Result {
 	r := c.guarded(req)
 	safe := publicResult(r)
+	if safe["state"] == "completed" && safe["file_name"] != nil {
+		safe["message"] = fmt.Sprintf("Excel 已成功导出，共 %v 行。请报告文件名和行数，停止查询和导出。", safe["rows"])
+	}
+	if r["code"] == "CONSENT_DENIED" || r["code"] == "SCREEN_CHANGED" || r["code"] == "QUERY_INTERRUPTED" || r["code"] == "FILTER_MISMATCH" || r["partial"] == true || (r["ok"] != true && (req.Name == "sap_check_query_fields" || req.Name == "sap_export_excel" || req.Name == "sap_get_export_status")) {
+		safe["next_action"] = "stop"
+		safe["terminal"] = true
+	}
+	if req.Name == "sap_read_fields" && r["ok"] == true {
+		safe["values"] = r["values"]
+	}
 	if c.channel == "" {
 		c.channel = rand.Text()[:8]
 	}
@@ -239,7 +257,17 @@ func (c *controller) guarded(req Request) Result {
 		return blocked()
 	}
 	if c.job != nil && c.job.state == "running" && n != "sap_get_export_status" && n != "sap_cancel_export" {
+		if n == "sap_export_excel" && c.job.key == exportKey(a, ExportDir(), c.revision) {
+			r := c.jobStatus(c.job.id, false)
+			r["reused"] = true
+			return r
+		}
 		return Failure("EXPORT_BUSY", "请等待导出完成")
+	}
+	switch n {
+	case "sap_set_field", "sap_set_batch_fields", "sap_select_checkbox", "sap_send_key", "sap_press_button", "sap_execute_transaction", "sap_connect_existing", "sap_connect", "sap_disconnect", "sap_run_query_template":
+		c.revision++
+		c.completed = nil
 	}
 	for _, spec := range extensions() {
 		if spec.Name == n {
@@ -286,7 +314,7 @@ func (c *controller) guarded(req Request) Result {
 					r["set"], r["failed_field"] = done, f.id
 					return r
 				}
-				done[f.id] = Result{"set": true}
+				done[f.id] = r
 				continue
 			}
 			err := c.authorize(n, actionText("sap_set_field", b))

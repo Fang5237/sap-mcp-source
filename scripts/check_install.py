@@ -90,7 +90,11 @@ def check(env, single=False):
                 send(listing)
                 tools = json.loads(proc.stdout.readline())["result"]["tools"]
                 by_name = {tool["name"]: tool for tool in tools}
-                assert len(tools) == len(by_name) == 29
+                assert len(tools) == len(by_name) == 31
+                assert by_name["sap_read_fields"]["inputSchema"]["required"] == ["field_ids"]
+                assert by_name["sap_check_query_fields"]["inputSchema"]["required"] == ["fields"]
+                wait = by_name["sap_get_export_status"]["inputSchema"]["properties"]["wait_seconds"]
+                assert wait["minimum"] == 0 and wait["default"] == wait["maximum"] == 20
                 assert (
                     "su3_structure" in by_name["sap_execute_transaction"]["description"]
                 )

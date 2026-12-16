@@ -90,7 +90,7 @@ func paintAction(b *walk.PushButton, d *win.NMCUSTOMDRAW) {
 			bg = rgb(195, 220, 250)
 		}
 		line, fg = rgb(181, 211, 247), rgb(21, 83, 159)
-	case "导出目录", "操作记录", "离线手册", "诊断包":
+	case "最近导出", "操作记录", "离线手册", "诊断包":
 		if !hot && !down {
 			line = bg
 			fg = rgb(62, 86, 114)

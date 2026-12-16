@@ -64,6 +64,7 @@ func TestZDEMO01(t *testing.T) {
 				case "FindById":
 					id := a[0].(string)
 					if id == executeReport || reportFilter.MatchString(id) {
+						var written any
 						return fake(func(mode int16, key string, params ...any) (any, error) {
 							switch key {
 							case "Id":
@@ -85,8 +86,12 @@ func TestZDEMO01(t *testing.T) {
 								return "执行   (F8)", nil
 							case "Text":
 								if mode == set {
+									written = params[0]
 									sets++
 									return nil, nil
+								}
+								if id != executeReport {
+									return written, nil
 								}
 								checks++
 								if scenario == "changedButton" && checks > 1 {

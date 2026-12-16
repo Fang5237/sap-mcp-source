@@ -95,7 +95,7 @@ func reportDialog(w *walk.MainWindow) {
 		if idx >= 0 {
 			scope += "。将替换同名规则"
 		}
-		if !ask(r.Key() + "  ·  " + scope + "\n\n请确认此事务仅用于查询，进入和执行 F8 均不会写入业务数据。系统无法判断自定义程序的后台行为。\n\n保存后，本机当前用户的所有新版客户端均可免确认进入、填筛选条件和执行查询。确定启用？") {
+		if !ask(r.Key() + "  ·  " + scope + "\n\n请确认此事务仅用于查询，进入和执行 F8 均不会写入业务数据。系统无法判断自定义程序的后台行为。\n\n保存后，本机当前用户的所有新版客户端均可免确认进入、填写并核对条件、勾选筛选框和执行查询。确定启用？") {
 			return
 		}
 		next := slices.Clone(rules)
@@ -146,7 +146,7 @@ func reportDialog(w *walk.MainWindow) {
 	}
 	err = (Dialog{AssignTo: &d, Title: "免确认查询", Background: SolidColorBrush{Color: walk.RGB(255, 255, 255)}, MinSize: Size{Width: 530, Height: 400}, Size: Size{Width: 620, Height: 478}, Font: Font{Family: "Microsoft YaHei UI", PointSize: 9}, CancelButton: &closeBtn, Layout: VBox{Margins: Margins{Left: 18, Right: 18, Top: 16, Bottom: 16}, Spacing: 10}, Children: []Widget{
 		Label{Text: "免确认查询", Font: Font{Family: "Microsoft YaHei UI", PointSize: 13, Bold: true}, TextColor: walk.RGB(21, 43, 72)},
-		Label{TextColor: walk.RGB(68, 88, 116), Text: "保存、提交、过账和向 AI 发送明细仍需确认。请勿添加会更新数据的事务。"},
+		Label{TextColor: walk.RGB(68, 88, 116), Text: "仅限纯查询。进入、填写、核对、勾选及执行免确认。业务操作、导出和发送明细仍需确认。"},
 		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 86}, Text: "添加当前报表", OnClicked: inspect}, Label{TextColor: walk.RGB(83, 105, 131), Text: "在 SAP 打开筛选页后添加，仅识别页面结构。"}, HSpacer{}}},
 		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{Label{Text: "系统"}, LineEdit{MinSize: Size{Height: 28}, Background: SolidColorBrush{Color: walk.RGB(248, 250, 253)}, AssignTo: &sys, CueBanner: "如 DEV", MaxSize: Size{Width: 76}}, Label{Text: "客户端"}, LineEdit{MinSize: Size{Height: 28}, Background: SolidColorBrush{Color: walk.RGB(248, 250, 253)}, AssignTo: &client, CueBanner: "如 600", MaxSize: Size{Width: 76}}, Label{Text: "事务码"}, LineEdit{MinSize: Size{Height: 28}, Background: SolidColorBrush{Color: walk.RGB(248, 250, 253)}, AssignTo: &code, CueBanner: "如 ZDEMO01"}, PushButton{MinSize: Size{Height: 32, Width: 86}, Text: "手动添加", OnClicked: manual}}},
 		Label{Text: "已添加的报表", Font: Font{Family: "Microsoft YaHei UI", PointSize: 10, Bold: true}, TextColor: walk.RGB(21, 43, 72)}, ListBox{Model: []string{}, Background: SolidColorBrush{Color: walk.RGB(248, 250, 253)}, AssignTo: &list, MinSize: Size{Height: 106}}, Label{AssignTo: &hint, TextColor: walk.RGB(68, 88, 116)},

@@ -233,12 +233,7 @@ func main() {
 						cancel()
 					}
 				}}}},
-				Composite{AssignTo: &footer, Background: paper, Layout: Grid{Columns: 4, Margins: Margins{Left: 14, Right: 14, Top: 6, Bottom: 6}, Spacing: 8}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "导出目录", OnClicked: func() {
-					p := sap.ExportDir()
-					if os.MkdirAll(p, 0700) == nil {
-						open(p)
-					}
-				}}, PushButton{MinSize: Size{Height: 32}, Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{MinSize: Size{Height: 32}, Text: "诊断包", OnClicked: func() {
+				Composite{AssignTo: &footer, Background: paper, Layout: Grid{Columns: 4, Margins: Margins{Left: 14, Right: 14, Top: 6, Bottom: 6}, Spacing: 8}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "最近导出", OnClicked: func() { exportDialog(w, open) }}, PushButton{MinSize: Size{Height: 32}, Text: "操作记录", OnClicked: func() { p := filepath.Join(env.Root, "audit"); os.MkdirAll(p, 0700); open(p) }}, PushButton{MinSize: Size{Height: 32}, Text: "诊断包", OnClicked: func() {
 					report := env.SupportPreview()
 					if !confirm("以下是诊断包的全部内容。仅保存到本机，不会上传。\r\n\r\n" + report.Text() + "\r\n\r\n保存诊断包？") {
 						return

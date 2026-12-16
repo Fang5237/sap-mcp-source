@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "2.0.0-rc.1"
+const Version = "2.0.0-rc.2"
 const Name = "sap-gui-stable"
 
 type Result = map[string]any
@@ -59,9 +59,9 @@ func legacyTools() []Spec {
 		tool("get_screen_info", "读取当前窗口、标题、程序、屏幕号和 SAP 状态栏消息。", true, false, nil),
 		tool("execute_transaction", "从主菜单打开已启用的纯查询报表请直接传事务码，例如 ZDEMO01。匹配本机规则时免确认，已在筛选页时保留条件。其他事务逐次确认。仅检查 SU3 结构并返回主菜单请用 sap_run_query_template 的 su3_structure。/n 在当前窗口打开，/o 请求新窗口。切换前确认未保存内容。", false, true, Result{"tcode": str("事务码或 SAP 命令")}, "tcode"),
 		tool("send_key", "已启用查询规则的标准筛选页填好后直接发 F8 一次，不另发 ENTER 或重复点击。向指定窗口发送按键，如 ENTER、BACK、EXECUTE、F1~F12、CTRL+F1、SHIFT+F1 或数字 VKey。保存需用户明确授权。", false, true, Result{"key": str("按键名称或 VKey 数字字符串"), "window": property("string", "目标窗口", "wnd[0]")}, "key"),
-		tool("read_field", "读取字段的原始显示值，保留前导零。不能读取密码。", true, false, Result{"field_id": str("字段路径，例如 wnd[0]/usr/ctxtMATNR")}, "field_id"),
-		tool("set_field", "填写一个字段。已启用的查询规则仅限已核实的筛选框免确认。", false, false, Result{"field_id": str("字段路径"), "value": str("目标文本，保留前导零")}, "field_id", "value"),
-		tool("set_batch_fields", "已启用查询规则的报表优先批量填写已核实的 LOW/HIGH 筛选框，无需逐项确认。依次填写多个字段，失败时停止并返回已完成字段。请勿盲目重复整批。", false, false, Result{"fields": Result{"type": "object", "additionalProperties": Result{"type": "string"}, "minProperties": 1, "description": "字段路径到文本的映射"}}, "fields"),
+		tool("read_field", "普通查询用 sap_check_query_fields，不要逐项读取。需多项原值用 sap_read_fields。读取字段的原始显示值，保留前导零。不能读取密码。", true, false, Result{"field_id": str("字段路径，例如 wnd[0]/usr/ctxtMATNR")}, "field_id"),
+		tool("set_field", "填写一个字段，已授权条件返回 matched 和 empty，无需读回。已启用的查询规则仅限已核实的筛选框免确认。", false, false, Result{"field_id": str("字段路径"), "value": str("目标文本，保留前导零")}, "field_id", "value"),
+		tool("set_batch_fields", "已启用查询规则的报表优先批量填写已核实的 LOW/HIGH 筛选框，无需逐项确认。依次填写多个字段，失败时停止并返回已完成字段。查看 set 中的 matched 和 empty，不要逐项读取或重试。", false, false, Result{"fields": Result{"type": "object", "additionalProperties": Result{"type": "string"}, "minProperties": 1, "description": "字段路径到文本的映射"}}, "fields"),
 		tool("press_button", "点击指定 SAP 按钮。保存、提交和过账必须得到用户明确授权。", false, true, Result{"button_id": str("按钮路径，例如 wnd[0]/tbar[1]/btn[8]")}, "button_id"),
 		tool("select_checkbox", "设置复选框选中状态。", false, false, Result{"checkbox_id": str("复选框路径"), "selected": property("boolean", "是否选中", true)}, "checkbox_id"),
 		tool("read_table", "读取 ALV Grid 或经典表格。先用 columns_only 获取列，再按 columns 选列、用 next_start_row 分页。会滚动表格，尽量还原位置。", true, false, Result{
@@ -181,6 +181,9 @@ func parse(req Request) (args, error) {
 			if e != nil || n < 0 || k == "page_size" && (n < 1 || n > controlLimit) {
 				return bad
 			}
+			if k == "wait_seconds" && n > 20 {
+				return bad
+			}
 			a.integers[k] = int(n)
 		case "boolean":
 			var b bool
@@ -222,7 +225,7 @@ func parse(req Request) (args, error) {
 		return a, err
 	}
 	for _, k := range required {
-		if !present[k] || (k != "fields" && k != "value" && strings.TrimSpace(a.s(k)) == "") {
+		if !present[k] || (k != "field_ids" && k != "fields" && k != "value" && strings.TrimSpace(a.s(k)) == "") {
 			return a, invalid("缺少有效的 " + k + " 参数。")
 		}
 	}

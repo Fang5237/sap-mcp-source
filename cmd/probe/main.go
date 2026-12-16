@@ -123,7 +123,7 @@ func run(exe string, live bool) error {
 		}
 		defer locked.session.Close()
 		ro, e := locked.session.ListTools(ctx, nil)
-		if e != nil || len(ro.Tools) != 21 {
+		if e != nil || len(ro.Tools) != 22 {
 			return fmt.Errorf("read-only tools")
 		}
 		for _, v := range ro.Tools {

@@ -69,7 +69,7 @@ func TestInspectReport(t *testing.T) {
 					case executeReport:
 						return mockProps(Result{"Id": f.id.id + "/" + executeReport, "Type": "GuiButton", "Text": "", "IconName": "B_EXEC", "Tooltip": "执行 (F8)"}), nil
 					case "wnd[0]/usr":
-						return mockProps(Result{"Children": collectionOf(field)}), nil
+						return mockProps(Result{"Children": collectionOf(field, mockProps(Result{"Type": "GuiCheckBox", "Id": f.id.id + "/wnd[0]/usr/chkP_TEST"}))}), nil
 					}
 				}
 				return f.invoke(m, k, a...)
@@ -79,7 +79,7 @@ func TestInspectReport(t *testing.T) {
 				t.Fatal(f.log)
 			}
 			if scenario == "ok" {
-				if e != nil || r.Code != "ZABC" || r.Program != "ZPROG" || len(r.Fields) != 1 {
+				if e != nil || r.Code != "ZABC" || r.Program != "ZPROG" || len(r.Fields) != 2 || r.Fields[0] != "wnd[0]/usr/chkP_TEST" {
 					t.Fatal(r, e)
 				}
 			} else if e == nil {

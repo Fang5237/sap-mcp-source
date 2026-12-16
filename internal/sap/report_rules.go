@@ -26,6 +26,7 @@ var systemID = regexp.MustCompile("^[A-Z0-9]{3}$")
 var clientID = regexp.MustCompile("^[0-9]{3}$")
 var transactionID = regexp.MustCompile("^(/[A-Z0-9_]+/)?[A-Z0-9_]{1,20}$")
 var programID = regexp.MustCompile("^[A-Z0-9_/]{1,40}$")
+var reportCheck = regexp.MustCompile(`^wnd\[0\]/usr/chk[A-Z][A-Z0-9_]*$`)
 var reportFilter = regexp.MustCompile(`^wnd\[0\]/usr/(ctxt|txt)([A-Z][A-Z0-9_]*-(LOW|HIGH)|P_[A-Z0-9_]+)$`)
 
 func (r ReportRule) Key() string { return r.System + " / " + r.Client + " / " + r.Code }
@@ -40,7 +41,7 @@ func (r ReportRule) Valid() bool {
 		return false
 	}
 	for _, f := range r.Fields {
-		if !reportFilter.MatchString(f) {
+		if !reportFilter.MatchString(f) && !reportCheck.MatchString(f) {
 			return false
 		}
 	}
@@ -187,7 +188,7 @@ func (c *controller) inspectReport() (ReportRule, error) {
 		id, local := strings.CutPrefix(text(x, "Id"), b.id.id+"/")
 		typ := text(x, "Type")
 		x.release()
-		if local && reportFilter.MatchString(id) && ((strings.HasPrefix(id, "wnd[0]/usr/ctxt") && typ == "GuiCTextField") || (strings.HasPrefix(id, "wnd[0]/usr/txt") && typ == "GuiTextField")) {
+		if local && reportCheck.MatchString(id) && typ == "GuiCheckBox" || local && reportFilter.MatchString(id) && ((strings.HasPrefix(id, "wnd[0]/usr/ctxt") && typ == "GuiCTextField") || (strings.HasPrefix(id, "wnd[0]/usr/txt") && typ == "GuiTextField")) {
 			r.Fields = append(r.Fields, id)
 		}
 	}

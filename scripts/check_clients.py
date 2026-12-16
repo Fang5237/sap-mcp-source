@@ -107,7 +107,7 @@ if buddy:
 READ_ONLY = set(
     """
 health_check list_instances list_connections connect_existing disconnect
-get_session_info get_screen_info read_field read_table get_screen_tree
+get_session_info get_screen_info read_field read_fields read_table get_screen_tree
 find_control get_status_bar get_popup list_tables get_selection_screen
 wait_ready get_table_summary export_excel get_export_status cancel_export
 list_query_templates
@@ -116,7 +116,7 @@ list_query_templates
 ASSISTED_ONLY = set(
     """
 connect execute_transaction send_key set_field set_batch_fields press_button
-select_checkbox run_query_template
+select_checkbox run_query_template check_query_fields
 """.split()
 )
 

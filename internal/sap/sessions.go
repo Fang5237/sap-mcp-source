@@ -12,6 +12,9 @@ import (
 type controller struct {
 	channel            string
 	auditSession       string
+	reason             string
+	revision           uint64
+	completed          map[[32]byte]*exportJob
 	approved, rejected int
 	job                *exportJob
 	binding            *binding
