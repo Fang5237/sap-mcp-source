@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 var Clients = []string{"codex", "workbuddy", "claude"}
@@ -271,7 +273,14 @@ func (env Environment) run(action string, clients []string, source string, publi
 		return "", e
 	}
 	defer release()
-	if e = env.resume(); e != nil {
+	if job != nil && job.initial {
+		if action != "install" || len(clients) != 1 {
+			return "", invalid
+		}
+		if e = env.checkPending(); e != nil {
+			return "", e
+		}
+	} else if e = env.resume(); e != nil {
 		return "", e
 	}
 	var snap snapshot
@@ -339,12 +348,32 @@ func (env Environment) run(action string, clients []string, source string, publi
 		switch action {
 		case "install":
 			if job != nil {
-				for _, p := range entries {
-					unused[p] = true
-				}
-				entries = []string{target}
-				if job.initial && prev != "" {
-					return "", conflict
+				if job.initial {
+					state, err := env.installation(context.Background(), client, states, snap.files[client])
+					if err != nil {
+						return "", err
+					}
+					if state.Status == "installed" {
+						return "", installationError("ALREADY_INSTALLED", "当前客户端已安装 SAP MCP，请检查更新。")
+					}
+					if state.Repairable {
+						if semver.Compare("v"+sap.Version, "v"+state.Version) < 0 {
+							return "", installationError("DOWNGRADE_BLOCKED", "现有安装记录的版本高于安装包，请使用最新安装程序。")
+						}
+						if job.arch != state.Arch {
+							return "", installationError("ARCH_MISMATCH", "恢复所选 SAP GUI 位数与原安装不一致，请通过管理中心确认后再试。")
+						}
+						job.repaired = true
+					}
+					// Recovery preserves the previous executable and its history.
+					if prev != target {
+						entries = append(entries, target)
+					}
+				} else {
+					for _, p := range entries {
+						unused[p] = true
+					}
+					entries = []string{target}
 				}
 				if job.online {
 					if prev == "" || !intact(prev) || archOf(prev) != job.arch || !update.Newer(sap.Version, versionOf(prev)) {

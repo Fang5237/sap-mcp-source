@@ -179,7 +179,7 @@ func main() {
 						refresh(note)
 						return
 					}
-					c.start("正在下载并校验更新", 240, true, func(ctx context.Context) func() {
+					c.start("正在下载并校验更新", int(update.OperationTimeout.Seconds()), true, func(ctx context.Context) func() {
 						if e := update.Install(ctx, name, a, v, m); e != nil {
 							return fail(e)
 						}

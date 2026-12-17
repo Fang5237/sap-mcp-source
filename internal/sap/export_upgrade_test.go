@@ -61,7 +61,7 @@ func TestUpgradeDuringExport(t *testing.T) {
 	if c.job.rows != 384 || c.job.state != "running" {
 		t.Fatal(c.job.state, c.job.rows)
 	}
-	center(next, "apply-update", "2.1.1")
+	center(next, "apply-update", Version)
 	status := run("get_export_status", Result{"job_id": id})
 	if status["rows"] != 1662 || status["state"] != "completed" || status["job_id"] != id {
 		t.Fatal(status)
@@ -79,5 +79,5 @@ func TestUpgradeDuringExport(t *testing.T) {
 	if err != nil || len(rows) != 1663 {
 		t.Fatal(len(rows), err)
 	}
-	t.Log("2.1.0 -> 2.1.1 at row 384, same job completed, one workbook, 1662 data rows")
+	t.Logf("2.1.0 -> %s at row 384, same job completed, one workbook, 1662 data rows", Version)
 }

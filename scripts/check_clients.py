@@ -22,10 +22,22 @@ parser.add_argument(
 )
 parser.add_argument("--arch", choices=("386", "amd64"), default="amd64")
 parser.add_argument("client", choices=("claude", "codex", "workbuddy"))
+parser.add_argument(
+    "--workbuddy-cli",
+    type=pathlib.Path,
+    help="Installed codebuddy-lite-wb.mjs for a custom WorkBuddy location",
+)
+parser.add_argument(
+    "--recover",
+    action="store_true",
+    help="Remove only the isolated WorkBuddy registration and exercise install-new",
+)
 options = parser.parse_args()
 if not __debug__:
     raise RuntimeError("Run without -O")
 buddy = options.client == "workbuddy"
+if options.recover and (not buddy or not options.previous):
+    parser.error("--recover requires workbuddy and --previous")
 claude = options.client != "codex"
 cmd = (
     [
@@ -72,19 +84,19 @@ env.update(
 )
 center = options.dist.resolve() / f"SAP-GUI-Stable-v{VERSION}/管理中心.exe"
 if buddy:
-    cli = next(
+    cli = options.workbuddy_cli or next(
         (pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs/WorkBuddy/versions").glob(
             "*/resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs"
         ),
         None,
     )
-    if cli is None:
+    if cli is None or cli.name != "codebuddy-lite-wb.mjs" or not cli.is_file():
         parser.error(
-            "WorkBuddy CLI unavailable under LOCALAPPDATA/Programs/WorkBuddy/versions. Discovery was not tested."
+            "WorkBuddy CLI unavailable. Specify --workbuddy-cli. Discovery was not tested."
         )
     cmd = [
         shutil.which("node"),
-        cli,
+        cli.resolve(strict=True),
         "-p",
         "--input-format",
         "stream-json",
@@ -251,9 +263,20 @@ try:
         prior = invoke(center, env, "status", options.client)["installed_version"]
         assert prior and prior != VERSION
         discover()
-        upgraded = invoke(
-            center, env, "apply-update", options.client, options.arch, confirm=True
-        )
+        if options.recover:
+            cfg = pathlib.Path(home) / ".workbuddy/mcp.json"
+            cfg.unlink()
+            diagnosis = invoke(center, env, "status", "workbuddy")
+            assert diagnosis["status"] == "repairable" and not cfg.exists()
+            upgraded = invoke(center, env, "install-new", "workbuddy", "auto")
+            assert upgraded["repaired"] and upgraded["status"] == "restart_required"
+            print(
+                "PASS WorkBuddy recovery with old installation history", prior, VERSION
+            )
+        else:
+            upgraded = invoke(
+                center, env, "apply-update", options.client, options.arch, confirm=True
+            )
         assert (
             upgraded["installed_version"] == VERSION and upgraded["restart_required"]
         ), upgraded

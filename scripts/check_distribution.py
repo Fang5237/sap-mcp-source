@@ -38,7 +38,12 @@ if __name__ == "__main__":
                 work / folder,
                 ignore=shutil.ignore_patterns("key.go", "__pycache__"),
             )
-        for folder in ("internal/sap", "internal/host", "cmd/sap-gui-stable"):
+        for folder in (
+            "internal/sap",
+            "internal/setup",
+            "internal/host",
+            "cmd/sap-gui-stable",
+        ):
             shutil.copytree(
                 ROOT / folder, work / folder, ignore=shutil.ignore_patterns("*.syso")
             )
@@ -91,6 +96,8 @@ if __name__ == "__main__":
         cases = [("386", "0")]
         if env.get("SAP_TEST_V210") or env.get("SAP_TEST_V205"):
             cases.extend([("amd64", "1"), ("386", "1"), ("amd64", "0")])
+        elif env.get("SAP_TEST_V211"):
+            cases.append(("amd64", "0"))
         for index, (arch, auto) in enumerate(cases):
             if index:
                 (work / "internal/update/rehearsal.go").unlink()

@@ -21,6 +21,7 @@ var cleanupFailed = errors.New("临时文件未能清理，请停止操作并联
 // MaintenanceMessage keeps recovery errors visible even when the original
 // failure was a common Windows I/O error.
 func MaintenanceMessage(err error) string {
+	var pathErr *os.PathError
 	switch {
 	case errors.Is(err, restoreFailed):
 		return restoreFailed.Error()
@@ -32,6 +33,8 @@ func MaintenanceMessage(err error) string {
 		return "文件正在使用。请完全退出相关客户端和配置编辑器后重试。"
 	case errors.Is(err, os.ErrPermission), errors.Is(err, windows.ERROR_WRITE_PROTECT):
 		return "文件或目录不可读写。请退出相关客户端，检查当前用户的目录权限，仍无法操作时联系 IT。"
+	case errors.As(err, &pathErr):
+		return "本地文件操作失败，请检查文件是否可用以及当前用户是否有访问权限。"
 	default:
 		return err.Error()
 	}

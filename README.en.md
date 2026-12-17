@@ -8,13 +8,16 @@ Connect an MCP client to an existing SAP GUI for Windows session. Inspect contro
 
 ### Ask AI to install SAP MCP
 
-Paste this into your AI client. The AI verifies the download for you. No need to look up or enter a SHA-256 hash.
+Paste this into your AI client. The AI verifies the download for you. No need to look up or enter a SHA-256 hash. Starting with 2.1.2, the installer can restore a missing WorkBuddy registration when the recorded installation is intact.
 
 ~~~text
 Install SAP MCP on Windows for this client only. Follow the instructions at
 https://raw.githubusercontent.com/Fang5237/sap-mcp-source/main/site/install.md (in Chinese).
 Get the installer SHA-256 from the official GitHub release and verify the download automatically.
-Stop if verification fails or SAP MCP is already installed. Explain how to restart and verify.
+Check the installation state. If WorkBuddy configuration was removed, let the installer
+restore it and install the latest release after its strict checks pass.
+Avoid reinstalling a healthy installation. Preserve conflicting or invalid configuration
+and explain the specific error. Explain how to restart and verify.
 If you cannot run local programs, guide me through manual installation. Never ask for my SAP password.
 ~~~
 
@@ -48,6 +51,10 @@ Call sap_update_status and sap_check_update to verify that SAP MCP is running th
 ~~~
 
 ### Upgrade notes
+
+Version 2.1.2 is pending release. The [download page](https://github.com/Fang5237/sap-mcp/releases/latest) identifies the current official version. The new bootstrap checks installation history, the recorded program and client configuration before downloading the management center. A missing or empty WorkBuddy file, or a missing SAP entry, can be restored automatically when the recorded program passes verification. Recovery preserves other MCP entries and retains the previous version for rollback. Modified SAP entries, same-name custom registrations, invalid JSON, damaged history and invalid programs stop automatic recovery. Keep installation records for diagnosis.
+
+After the bootstrap, the full management center still needs to download. It gets up to three attempts within a six-minute total budget. An attempt stops after 30 seconds without progress. Signature or hash failures, oversized files and local write failures stop immediately. JSON results include the stage, error code and retryability. Healthy older installations continue through the existing update confirmation flow. A healthy current installation is not reinstalled.
 
 Version 2.1.1 adds update prompts after active requests and exports finish. Review the release notes, defer for 24 hours or update the current client. Restart after upgrading from 2.1.0 to enable these prompts for future versions. The service exposes 48 tools. Check permissions after upgrading. Use sap_check_update to inspect the available version, sap_install_update to request a confirmed update and sap_update_status to check progress. Restart the affected client after an upgrade or rollback. Development builds may contain features absent from the latest release.
 

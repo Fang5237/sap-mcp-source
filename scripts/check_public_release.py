@@ -76,12 +76,17 @@ def main():
                         env=env,
                         cwd=home,
                         capture_output=True,
-                        timeout=210,
+                        timeout=480,
                     )
                     data = json.loads(result.stdout)
                     assert (
                         result.returncode == 0
                         and data["ok"]
+                        and data["client"] == client
+                        and data["arch"] == arch
+                        and data["installed_version"] == VERSION
+                        and data["status"] == "restart_required"
+                        and not data["repaired"]
                         and data["restart_required"]
                     ), data
                     config = (home / path).read_text(encoding="utf-8-sig")

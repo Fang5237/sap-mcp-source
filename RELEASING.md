@@ -22,9 +22,15 @@ foreach ($arch in '386','amd64') {
 
 逐项核对退出码。安装验收使用同一 Windows 会话的安装锁，请串行运行，避免与 Go 测试并发。分发演练使用一次性密钥、模拟网络及真实子进程。Claude Desktop 还需在独立 Windows 测试用户下启动，确认重启后实际发现 48 项工具、取消升级不改配置、升级及回退后版本正确。检查四客户端无相互覆盖。真实 SAP 连线仅在获准的测试系统验证。
 
+V2.1.2 的安装回归须覆盖 WorkBuddy 配置文件缺失、空文件、空对象、空 mcpServers 和仅缺少 SAP 条目的自动恢复。分别核对正常首次安装、重复安装、V2.1.0 与 V2.1.1 升级及回退、其他客户端和 MCP 保留、真实冲突拒绝、并发修改、程序或历史损坏、事务中断恢复。下载回归须区分网络超时、无进度、断流、HTTP 异常、长度和哈希不匹配、签名失败及本地写入错误，检查有限重试、取消、诊断字段和临时文件清理。除模拟协议测试外，还需记录真实 WorkBuddy 重启后的 48 项工具发现结果。
+
+安装进程验收的等待上限至少 8 分钟，覆盖完整包 6 分钟下载预算和安装校验。所有安装与网络测试使用独立用户目录，不触碰维护机当前客户端配置。候选交付时分别列出已通过项目、未验证的真实客户端项目、资产摘要和回退方式；正式发布前取得所有者确认。V2.1.1 的标签、文件和下载地址保持原样。
+
 本地预览可运行 `python -X utf8 scripts/stage_site.py --center <管理中心> --bootstrap <同批SAP-MCP-Setup.exe> --notices <同批THIRD-PARTY.txt> --out <尚不存在的预览目录>`。省略 `--signed` 时页面写入 `preview-only`，预览文件仅供本地检查。
 
 ## 发布前演练
+
+在隔离环境设置 `SAP_TEST_V211` 指向已核验的 V2.1.1 正式版管理中心，分发演练会使用它验证 WorkBuddy 恢复和回退。对于非默认安装路径，使用 `python -X utf8 scripts/check_clients.py workbuddy --arch amd64 --dist ./dist --workbuddy-cli <已安装的codebuddy-lite-wb.mjs完整路径> --previous <V2.1.1管理中心> --recover`，并用 386 重复验收。脚本只移除临时测试配置，重新启动 WorkBuddy CLI 检查工具清单。
 
 在维护机准备 PowerShell 7、Go、Python 3.11 以上、现有验收依赖及 GitHub CLI。保留 dist 内 V2.0.3 的 ZIP 与 V2.0.4、V2.0.5 的原版管理中心。先核对 Go 版本常量、同版本 releases 文本及站点模板中所有准备公开的内容。
 

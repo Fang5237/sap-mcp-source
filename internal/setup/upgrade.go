@@ -20,12 +20,13 @@ import (
 )
 
 type upgrade struct {
-	online  bool
-	initial bool
-	arch    string
-	binary  []byte
-	notes   []string
-	probe   func(context.Context, string, bool) (string, error)
+	online   bool
+	initial  bool
+	repaired bool
+	arch     string
+	binary   []byte
+	notes    []string
+	probe    func(context.Context, string, bool) (string, error)
 }
 
 func (u *upgrade) warn(s string) { u.notes = append(u.notes, s) }
@@ -94,7 +95,7 @@ func decodeServers(client string, data []byte) (map[string]any, map[string]any, 
 		if toml.Unmarshal(data, &root) != nil {
 			return nil, nil, invalid
 		}
-	} else if data != nil {
+	} else if data != nil && !(client == "workbuddy" && len(bytes.TrimSpace(data)) == 0) {
 		obj, e := object(data)
 		if e != nil {
 			return nil, nil, e

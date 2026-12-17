@@ -4,9 +4,9 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"golang.org/x/mod/semver"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -35,20 +35,21 @@ type Manifest struct {
 func Verify(raw, sig []byte) (m Manifest, err error) {
 	key, e := hex.DecodeString(PublicKey)
 	if e != nil {
-		return m, e
+		return m, &Failure{Stage: "verify_manifest", Code: "SIGNATURE_INVALID", Message: "更新清单签名无法验证，已停止安装", cause: e}
 	}
 	return verify(raw, sig, key)
 }
 func verify(raw, sig, key []byte) (m Manifest, err error) {
 	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, raw, sig) {
-		return m, errors.New("更新清单签名无效")
+		return m, &Failure{Stage: "verify_manifest", Code: "SIGNATURE_INVALID", Message: "更新清单签名无效，已停止安装"}
 	}
 	if err = json.Unmarshal(raw, &m); err != nil {
-		return m, err
+		return m, &Failure{Stage: "verify_manifest", Code: "MANIFEST_INVALID", Message: "更新清单格式无效，已停止安装", cause: err}
 	}
 	digest, e := hex.DecodeString(m.SHA256)
 	if !stable.MatchString(m.Version) || m.URL != Asset(m.Version) || m.Size < 1 || m.Size > MaxSize || e != nil || len(digest) != 32 || m.Published.IsZero() || m.Published.After(time.Now().Add(24*time.Hour)) || len(m.Notes) > 4096 {
-		return Manifest{}, errors.New("无效的稳定版清单")
+		return Manifest{}, &Failure{Stage: "verify_manifest", Code: "MANIFEST_INVALID", Message: "无效的稳定版清单，已停止安装"}
 	}
+	m.SHA256 = strings.ToLower(m.SHA256)
 	return m, nil
 }

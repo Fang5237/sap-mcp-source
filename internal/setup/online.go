@@ -1,8 +1,6 @@
 package setup
 
 import (
-	"bytes"
-	"errors"
 	"path/filepath"
 	"sap-gui-stable/internal/update"
 	"strings"
@@ -26,31 +24,16 @@ func versionOf(p string) string {
 	return dir[:i]
 }
 func (env Environment) Installed(name string) (version, arch string, err error) {
-	h, _, e := env.load()
-	if e != nil {
-		return "", "", e
+	state, err := env.Preflight(name)
+	if err == nil && state.Repairable {
+		err = ErrRegistrationMissing
 	}
-	p := current(h[name])
-	if p == "" {
-		return "", "", nil
-	}
-	if !intact(p) {
-		return "", "", errors.New("已安装程序损坏，请使用管理中心修复")
-	}
-	data, e := read(env.Files[name])
-	if e != nil {
-		return "", "", e
-	}
-	after, e := edit(name, data, p, p)
-	if e != nil || !bytes.Equal(data, after) {
-		return "", "", conflict
-	}
-	return versionOf(p), archOf(p), nil
+	return state.Version, state.Arch, err
 }
-func (env Environment) Online(name, arch string, binary []byte, initial bool) error {
+func (env Environment) Online(name, arch string, binary []byte, initial bool) (repaired bool, err error) {
 	job := &upgrade{binary: binary, probe: verifyService, online: !initial, initial: initial, arch: arch}
 	_, e := env.run("install", []string{name}, "", nil, job)
-	return e
+	return job.repaired && e == nil, e
 }
 
 func (env Environment) RollbackOnline(name string) error {

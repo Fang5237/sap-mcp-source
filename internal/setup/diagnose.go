@@ -39,6 +39,12 @@ func (env Environment) summary(ctx context.Context, center bool) string {
 					lines = append(lines, n+" 配置不可读，请核对访问权限。")
 					continue
 				}
+				if n == "workbuddy" && current(snap.states[n]) != "" {
+					if state, err := env.installation(ctx, n, snap.states, b); err == nil && state.Repairable {
+						lines = append(lines, ErrRegistrationMissing.Message)
+						continue
+					}
+				}
 				if _, _, err = decodeServers(n, bytes.TrimPrefix(b, []byte{239, 187, 191})); err != nil {
 					lines = append(lines, n+" 配置格式异常或存在重复项，已保留。请联系 IT。")
 					continue

@@ -122,6 +122,8 @@ def rehearse():
         )
 
     build("fixture-bootstrap.exe", "./cmd/bootstrap")
+    if os.getenv("SAP_TEST_AUTO_CONFIRM") == "0":
+        exercise_recovery(root / "fixture-bootstrap.exe", center)
     with tempfile.TemporaryDirectory(prefix="sap-client-") as profile:
         home = Path(profile)
         env = isolated(home)
@@ -174,6 +176,138 @@ def registration(path):
         else json.loads(text)["mcpServers"]
     )
     return servers["sap-gui-stable"]
+
+
+def exercise_recovery(boot, center):
+    """Real bootstrap, signed test feed and packaged service, no live profile."""
+    import hashlib
+
+    arch = os.environ["GOARCH"]
+    previous = os.getenv("SAP_TEST_V211") or os.getenv("SAP_TEST_V210")
+    if os.getenv("SAP_TEST_V211"):
+        expected = "9fde26b1d9f3d27455cb890d4820a63b7d8e42bd35bfede155818c5e62767762"
+        if hashlib.sha256(Path(previous).read_bytes()).hexdigest() != expected:
+            raise ValueError("Expected the official V2.1.1 center")
+    with tempfile.TemporaryDirectory(prefix="sap-client-") as profile:
+        home = Path(profile)
+        env = isolated(home)
+        cfg = home / ".workbuddy/mcp.json"
+        state = home / "SAPGUIStable/state.json"
+        peer = home / ".claude.json"
+
+        def bootstrap(expected, *, first=False, fail=False):
+            args = [
+                boot,
+                "--client",
+                "workbuddy",
+                "--arch",
+                arch if first else "auto",
+                "--json",
+            ]
+            result = subprocess.run(
+                args, env=env, cwd=home, capture_output=True, timeout=60
+            )
+            data = json.loads(result.stdout)
+            assert result.returncode == int(fail) and data["ok"] is not fail, data
+            assert data["client"] == "workbuddy" and data["status"] == expected, data
+            assert data["restart_required"] == (expected == "restart_required"), data
+            if not fail:
+                assert data["arch"] == arch
+            return data
+
+        if previous:
+            initial = invoke(previous, env, "install-new", "workbuddy", arch)
+            assert initial["installed_version"] == (
+                "2.1.1" if os.getenv("SAP_TEST_V211") else "2.1.0"
+            )
+        else:
+            initial = bootstrap("restart_required", first=True)
+            assert not initial["repaired"]
+        before = state.read_bytes()
+        old = Path(registration(cfg)["command"])
+        assert old.is_relative_to(home)
+        old_bytes = old.read_bytes()
+        peer.write_bytes(b'{"mcpServers":{"peer":{"command":"other"}}}')
+        original_peer = peer.read_bytes()
+        cache = home / "SAPGUIStable/updates/latest.cache"
+        original_cache = cache.read_bytes() if cache.exists() else None
+        env["SAP_TEST_LOCAL_CENTER"] = str(home / "unavailable")
+        assert (
+            bootstrap("already_installed")["installed_version"]
+            == initial["installed_version"]
+        )
+        for raw, code in (
+            (
+                b'{"mcpServers":{"sap-gui-stable":{"command":"custom"}}}',
+                "CONFIG_CONFLICT",
+            ),
+            (b'{"mcpServers":{},"mcpServers":{}}', "CONFIG_INVALID"),
+        ):
+            cfg.write_bytes(raw)
+            result = bootstrap("failed", fail=True)
+            assert result["stage"] == "preflight" and result["error_code"] == code, (
+                result
+            )
+            assert not result["retryable"] and cfg.read_bytes() == raw
+            assert state.read_bytes() == before
+        assert (cache.read_bytes() if cache.exists() else None) == original_cache
+        cfg.unlink()
+        if previous:
+            old_result = invoke(previous, env, "status", "workbuddy", success=False)
+            assert "非托管配置" in old_result["error"], old_result
+            print(
+                "PASS reproduced old conflict on missing WorkBuddy file",
+                initial["installed_version"],
+                arch,
+                flush=True,
+            )
+            # Verify that a broken asset stops before the first configuration write.
+            broken = home / "corrupt-center"
+            broken.write_bytes(bytes(center.stat().st_size))
+            env["SAP_TEST_LOCAL_CENTER"] = str(broken)
+            result = bootstrap("failed", fail=True)
+            assert (
+                result["error_code"] == "HASH_MISMATCH" and result["attempts"] == 1
+            ), result
+            assert not cfg.exists() and state.read_bytes() == before
+        env["SAP_TEST_LOCAL_CENTER"] = str(center)
+        restored = bootstrap("restart_required")
+        assert restored["repaired"] and restored["installed_version"] == VERSION, (
+            restored
+        )
+        probe(registration(cfg), env, "workbuddy")
+        history = state.read_bytes()
+        for raw in (
+            b"",
+            b"{}",
+            b'{"mcpServers":{}}',
+            b'{"mcpServers":{"keep":{"command":"other"}}}',
+        ):
+            cfg.write_bytes(raw)
+            restored = bootstrap("restart_required")
+            assert restored["repaired"] and state.read_bytes() == history
+            assert registration(cfg)["args"] == ["serve", "workbuddy"]
+            if b"keep" in raw:
+                assert json.loads(cfg.read_bytes())["mcpServers"]["keep"] == {
+                    "command": "other"
+                }
+        unchanged = cfg.read_bytes()
+        assert not bootstrap("already_installed")["repaired"]
+        assert cfg.read_bytes() == unchanged and state.read_bytes() == history
+        assert peer.read_bytes() == original_peer and old.read_bytes() == old_bytes
+        assert not list(home.glob("sap-release-*"))
+        if previous:
+            rollback = invoke(center, env, "rollback", "workbuddy", arch)
+            assert rollback["installed_version"] == initial["installed_version"]
+            assert (
+                state.read_bytes() == before
+                and Path(registration(cfg)["command"]) == old
+            )
+        print(
+            "PASS WorkBuddy bootstrap recovery, no-op, conflict, peer isolation and history",
+            arch,
+            flush=True,
+        )
 
 
 def exercise(root, center, previous, prior, target):

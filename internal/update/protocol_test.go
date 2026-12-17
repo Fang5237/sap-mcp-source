@@ -17,7 +17,10 @@ import (
 
 func TestCenterResult(t *testing.T) {
 	const valid = `{"ok":true,"client":"codex","arch":"386","installed_version":"2.1.0","restart_required":true,"status":"restart_required"}`
-	check := func(s string, err error) error { return centerResult([]byte(s), err, "codex", "386", "2.1.0") }
+	check := func(s string, err error) error {
+		_, err = centerResult([]byte(s), err, "codex", "386", "2.1.0")
+		return err
+	}
 	if check(valid, nil) != nil || check(valid, errors.New("exit")) == nil {
 		t.Fatal("exit status")
 	}
@@ -27,6 +30,20 @@ func TestCenterResult(t *testing.T) {
 		}
 	}
 }
+func TestRecoveryReceipt(t *testing.T) {
+	ok := []byte(`{"client":"workbuddy","arch":"386","ok":true,"installed_version":"2.1.2","status":"restart_required","restart_required":true,"repaired":true}`)
+	receipt, err := centerResult(ok, nil, "workbuddy", "auto", "2.1.2")
+	if err != nil || !receipt.Repaired || receipt.Arch != "386" || receipt.Installed != "2.1.2" {
+		t.Fatal(receipt, err)
+	}
+	failed := []byte(`{"client":"workbuddy","ok":false,"stage":"preflight","error":"conflict","error_code":"CONFIG_CONFLICT","retryable":false}`)
+	_, err = centerResult(failed, errors.New("exit 1"), "workbuddy", "auto", "2.1.2")
+	detail := ErrorDetails(err)
+	if detail["error_code"] != "CONFIG_CONFLICT" || detail["stage"] != "preflight" || detail["retryable"] != false {
+		t.Fatal(err, detail)
+	}
+}
+
 func TestRedirects(t *testing.T) {
 	req := func(s string) *http.Request {
 		r, e := http.NewRequest("GET", s, nil)
@@ -115,13 +132,13 @@ func TestLocalCenter(t *testing.T) {
 	if cached, err := Check(context.Background(), false); err != nil || cached != m || calls != 2 {
 		t.Fatal("cache", err, calls)
 	}
-	if e = Apply(context.Background(), m, "codex", "386", true, func(string) {}); e != nil {
+	if _, e = Apply(context.Background(), m, "codex", "386", true, func(string) {}); e != nil {
 		t.Fatal(e)
 	}
 	if calls != 4 {
 		t.Fatal("redirect", calls)
 	}
-	if e = Apply(context.Background(), m, "codex", "386", true, func(string) {}); e == nil {
+	if _, e = Apply(context.Background(), m, "codex", "386", true, func(string) {}); e == nil {
 		t.Fatal("duplicate bootstrap")
 	}
 }

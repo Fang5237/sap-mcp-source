@@ -222,10 +222,11 @@ func object(data []byte) (map[string]json.RawMessage, error) {
 }
 
 func editJSON(client string, old []byte, prev, target string) ([]byte, error) {
-	if len(old) == 0 && target == "" {
+	blank := len(old) == 0 || client == "workbuddy" && len(bytes.TrimSpace(old)) == 0
+	if blank && target == "" {
 		return old, nil
 	}
-	if len(old) == 0 {
+	if blank {
 		old = []byte("{}\n")
 	}
 	root, err := object(old)

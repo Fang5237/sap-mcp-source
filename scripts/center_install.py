@@ -80,7 +80,7 @@ def install(exe, home, client, arch, *, desktop=False, keep_desktop=False, rollb
                 if choice==wc.IDNO:
                     assert state.read_bytes()==before
             expected = f' 已升级至 {VERSION}' if online_upgrade else ' 已回退至 2.0.5'
-            wait(lambda: client+expected in text(status), 245 if online_upgrade else 35)
+            wait(lambda: client+expected in text(status), 480 if online_upgrade else 35)
             gui.PostMessage(main,wc.WM_CLOSE,0,0)
             assert proc.wait(timeout=10)==0
             return

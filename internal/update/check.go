@@ -11,12 +11,18 @@ import (
 	"time"
 )
 
-func root() (string, error) {
+func updateDir() (string, error) {
 	d := os.Getenv("LOCALAPPDATA")
 	if !filepath.IsAbs(d) {
 		return "", errors.New("缺少 LOCALAPPDATA")
 	}
-	d = filepath.Join(d, "SAPGUIStable", "updates")
+	return filepath.Join(d, "SAPGUIStable", "updates"), nil
+}
+func root() (string, error) {
+	d, err := updateDir()
+	if err != nil {
+		return "", err
+	}
 	return d, os.MkdirAll(d, 0700)
 }
 
@@ -92,7 +98,7 @@ func Status(target string) State {
 	if !ValidClient(target) {
 		return State{Stage: "unknown"}
 	}
-	d, e := root()
+	d, e := updateDir()
 	if e != nil {
 		return State{Stage: "unknown"}
 	}
@@ -120,7 +126,7 @@ func Install(ctx context.Context, target, arch, current string, m Manifest) erro
 		b, _ := json.Marshal(State{stage, m.Version, time.Now(), msg})
 		return store(filepath.Join(d, target+".json"), b)
 	}
-	e = Apply(ctx, m, target, arch, false, func(s string) { save(s, "") })
+	_, e = Apply(ctx, m, target, arch, false, func(s string) { save(s, "") })
 	if e != nil {
 		save("failed", e.Error())
 		return e

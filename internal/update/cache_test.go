@@ -72,10 +72,10 @@ func TestSignedFeedCache(t *testing.T) {
 	}
 	original := read()
 	offline = true
-	if _, e := Check(ctx, true); e == nil || !bytes.Equal(read(), original) {
-		t.Fatal("offline refresh changed cache")
+	if _, e := Check(ctx, true); e == nil || ErrorDetails(e)["attempts"] != 3 || count != 7 || !bytes.Equal(read(), original) {
+		t.Fatal("offline refresh did not stop after three attempts with the original cache", e, count)
 	}
-	check(false, 5)
+	check(false, 7)
 	offline = false
 	var c cache
 	if err := json.Unmarshal(original, &c); err != nil {
@@ -92,20 +92,20 @@ func TestSignedFeedCache(t *testing.T) {
 	}
 	c.Checked = time.Now().Add(-25 * time.Hour)
 	put()
-	check(false, 7)
+	check(false, 9)
 	c.Checked = time.Now()
 	c.Sig[0] ^= 1
 	put()
-	check(false, 9)
+	check(false, 11)
 	unlock, e := acquire("check")
 	if e != nil {
 		t.Fatal(e)
 	}
 	_, blocked := Check(ctx, false)
 	unlock()
-	if blocked == nil || count != 9 {
+	if blocked == nil || count != 11 {
 		t.Fatal("duplicate check while locked")
 	}
-	check(false, 9)
+	check(false, 11)
 	t.Log("four automatic callers shared one fetch; manual refresh, offline preservation, expiration, tamper and lock verified")
 }
