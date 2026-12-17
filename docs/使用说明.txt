@@ -1,4 +1,4 @@
-SAP GUI Stable 2.0.5 | Windows 同事版
+SAP GUI Stable 2.1.0 | Windows 同事版
 
 管理中心 → 智能体权限设置 → 选择客户端 → 调整工具 → 预览并保存。默认表示跟随客户端，可能直接执行。通用按键、按钮、菜单和弹窗建议询问。允许可能包含保存或过账。恢复只适用于上次保存后未被修改的配置。
 WorkBuddy 5.13.1 与 Claude Code 2.1.346 隔离测试中等待 3 秒后读取了新权限。Codex 0.177.3 请新建对话或重载 MCP，旧对话可能仍按原权限执行。收紧权限后先停止旧任务。桌面客户端未逐一实测，若未生效请完全退出（包括托盘）并重开。
@@ -10,7 +10,7 @@ WorkBuddy 5.13.1 与 Claude Code 2.1.346 隔离测试中等待 3 秒后读取了
 1. 使用本人的 Windows 账号，在安装有 SAP GUI for Windows 的同一台电脑上运行。无需安装 Python、Go 或 Node.js。先安装要使用的 AI 客户端，并确认公司允许该客户端处理相应 SAP 数据。
 2. 完全退出要配置的客户端，含托盘中的 WorkBuddy。保留 SAP 窗口。核对管理中心.exe 的 SHA-256。此包未做代码签名，遇到公司策略拦截请联系 IT。
 3. 打开管理中心.exe，勾选要使用的 WorkBuddy、Codex 或 Claude Code，按实际 SAP GUI 位数选择 32 位（386）或 64 位（amd64），再点「安装 / 修复」。64 位 Windows 也可能安装 32 位 SAP GUI。安装会替换同名项，清除已识别的异名旧服务，保留外部程序。
-4. 安装后运行「本机自检」。重新打开客户端并新建对话，核对服务名 sap-gui-stable、程序路径与 2.0.5 版本。WorkBuddy 首次信任由本人决定。请按用途配置工具的允许、询问或拒绝。通用按键、按钮、菜单和弹窗工具可能保存、提交或过账，初次使用建议设为询问。
+4. 安装后运行「本机自检」。重新打开客户端并新建对话，核对服务名 sap-gui-stable、程序路径与 2.1.0 版本。WorkBuddy 首次信任由本人决定。请按用途配置工具的允许、询问或拒绝。通用按键、按钮、菜单和弹窗工具可能保存、提交或过账，初次使用建议设为询问。
    Codex 可用 codex mcp get sap-gui-stable 查看配置。
    Claude Code 可用 claude mcp get sap-gui-stable 检查连接。
    WorkBuddy 进入「专家·技能·连接器 → 连接器 → 自定义连接器 → 我的 MCP」。
@@ -18,7 +18,7 @@ WorkBuddy 5.13.1 与 Claude Code 2.1.346 隔离测试中等待 3 秒后读取了
 
 请只调用 sap_health_check 和 sap_list_connections。若有多个已登录窗口，请先让我选择。用 sap_connect_existing 绑定指定窗口，调用 sap_inspect_context 只看会话和控件结构，最后用 sap_disconnect 解绑。不要登录、切换事务、按键、填表或提交。
 
-二、工具速查（共 45 项）
+二、工具速查（共 48 项）
 检查环境    sap_health_check、sap_list_instances、sap_list_connections
 建立连接    sap_connect_existing 使用已有窗口，索引由连接清单取得。sap_connect 可新建连接及登录，建议在客户端设为询问或拒绝。
 释放连接    sap_disconnect 对外部窗口只解绑。对本工具新建的会话可能关闭窗口，先确认无未保存内容。
@@ -33,7 +33,7 @@ ALV 操作    sap_select_table_rows、sap_open_table_cell、sap_filter_table、s
 本地导出    sap_get_table_summary、sap_export_excel、sap_get_export_status、sap_cancel_export
 查询模板    sap_list_query_templates、sap_run_query_template
 
-升级后服务统一提供 45 项工具。旧版只读限制已取消，原先隐藏的 21 项工具也会显示。首次使用前请在智能体内核对权限，特别是按键、按钮和菜单，它们可能保存或提交数据。
+升级后服务统一提供 48 项工具。旧版只读限制已取消，原先隐藏的 21 项工具也会显示。首次使用前请在智能体内核对权限，特别是按键、按钮和菜单，它们可能保存或提交数据。
 
 三、查询与导出
 Excel 表头优先使用 SAP 当前界面的原始标题，保留重复列名。标题缺失、仅含空白或超出 Excel 长度限制时，使用技术列名。MCP 选列和读取数据仍使用技术列名。
@@ -50,5 +50,7 @@ Excel 表头优先使用 SAP 当前界面的原始标题，保留重复列名。
 
 筛选失败时请查看 filter_reason。page 表示画面不符，field_path、field_missing、field_identity 表示字段路径、存在性或归属异常，field_type 表示类型不符，field_readonly 表示无法确认可编辑，field_read 表示读取失败，execute_button 表示无法确认执行按钮。收到 terminal=true、next_action=stop 后停止，不自动重试。批量预检失败不会写入，若 partial=true，请先在 SAP 核对已执行的操作。
 
-V2.0.5 管理中心在后台检查安装状态。需要停止只读检查时可点击取消。保存和更新期间请等待完成，避免重复操作。
+V2.1.0 管理中心在后台检查安装状态。需要停止只读检查时可点击取消。保存和更新期间请等待完成，避免重复操作。
 Claude Desktop 使用独立安装、修复和卸载按钮，不参与其他客户端权限同步。
+
+在线更新仅处理选定客户端。服务启动后在后台检查，正常结果缓存 24 小时。如果当前运行的是 V2.1.0，请说“升级 SAP MCP”，核对版本后在原有确认框选择“是”。升级并重启客户端后，下次有新版时才会看到三按钮提醒。支持三按钮提醒的服务会等待当前请求和导出结束再弹窗。选择“查看详情”可阅读更新说明，选择“稍后提醒”或关闭窗口后，当前客户端将在 24 小时内暂停对同一版本的自动提醒。只有点击“立即升级”才会升级当前客户端。可说‘检查 SAP MCP 更新’或‘升级 SAP MCP’，核对版本并在本机确认。等待当前任务结束，保存工作，完全退出并重启对应客户端，再查询更新状态。网络或校验失败时请稍后重试。在线升级后可在管理中心选中同一客户端并回退一次，完成后重启。

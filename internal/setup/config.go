@@ -35,7 +35,8 @@ func editCodex(old []byte, prev, target string) ([]byte, error) {
 		if prev == "" || existing["command"] != prev || i < 0 || j < i || strings.Count(s, begin) != 1 || strings.Count(s, end) != 1 {
 			return nil, conflict
 		}
-		if strings.ReplaceAll(s[i:j+len(end)], "\r\n", "\n") != block(prev) {
+		actualBlock := strings.ReplaceAll(s[i:j+len(end)], "\r\n", "\n")
+		if actualBlock != block(prev) && actualBlock != strings.Replace(block(prev), `"serve", "codex"`, `"serve"`, 1) {
 			return nil, conflict
 		}
 		// A key appended below the marker still belongs to this TOML table.
@@ -43,7 +44,7 @@ func editCodex(old []byte, prev, target string) ([]byte, error) {
 			Servers map[string]map[string]any `toml:"mcp_servers"`
 		}
 		managed, valid := codexManagedEntry(existing)
-		if toml.Unmarshal([]byte(block(prev)), &expected) != nil || !valid || !reflect.DeepEqual(managed, expected.Servers[sap.Name]) {
+		if toml.Unmarshal([]byte(actualBlock), &expected) != nil || !valid || !reflect.DeepEqual(managed, expected.Servers[sap.Name]) {
 			return nil, conflict
 		}
 		if prev == target {
@@ -188,7 +189,7 @@ func removeNamedTables(s string, names map[string]bool) string {
 
 func block(target string) string {
 	b, _ := json.Marshal(target)
-	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = [\"serve\"]\nstartup_timeout_sec = 20\ntool_timeout_sec = 135\nenabled = true\n%s", begin, sap.Name, b, end)
+	return fmt.Sprintf("%s\n[mcp_servers.%s]\ncommand = %s\nargs = [\"serve\", \"codex\"]\nstartup_timeout_sec = 20\ntool_timeout_sec = 135\nenabled = true\n%s", begin, sap.Name, b, end)
 }
 
 // Decode keys before comparing them. Map unmarshalling alone accepts duplicate
@@ -250,7 +251,11 @@ func editJSON(client string, old []byte, prev, target string) ([]byte, error) {
 		x, _ := json.Marshal(entry)
 		y, _ := json.Marshal(expected)
 		if !bytes.Equal(x, y) {
-			return nil, conflict
+			expected["args"] = []string{"serve"}
+			y, _ = json.Marshal(expected)
+			if !bytes.Equal(x, y) {
+				return nil, conflict
+			}
 		}
 		if prev == target {
 			return old, nil
@@ -269,7 +274,7 @@ func editJSON(client string, old []byte, prev, target string) ([]byte, error) {
 	return out, nil
 }
 func configEntry(client, target string) map[string]any {
-	entry := map[string]any{"command": target, "args": []string{"serve"}}
+	entry := map[string]any{"command": target, "args": []string{"serve", client}}
 	if client == "claude" {
 		entry["type"] = "stdio"
 	}

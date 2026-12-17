@@ -44,7 +44,7 @@ def check(env, single=False):
             servers = root.setdefault("mcpServers" if i else "mcp_servers", {})
             entry = servers.pop("sap-gui-stable", {})
             if entry:
-                assert entry["args"] == ["serve"]
+                assert entry["args"] == ["serve", ["codex","workbuddy","claude"][i]]
             commands.append(entry.get("command"))
             other.append(root)
         return other, commands
@@ -90,7 +90,7 @@ def check(env, single=False):
                 send(listing)
                 tools = json.loads(proc.stdout.readline())["result"]["tools"]
                 by_name = {tool["name"]: tool for tool in tools}
-                assert len(tools) == len(by_name) == 45
+                assert len(tools) == len(by_name) == 48
                 assert set(by_name) == documented, (set(by_name) ^ documented)
                 assert all(name.removeprefix("mcp__sap-gui-stable__") in by_name for name in permission_names)
                 for tool in tools:
@@ -419,7 +419,7 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
                         assert link in expected, (name, link)
         catalog = z.read("工具清单.txt").decode("utf-8-sig").splitlines()
         documented = {line for line in catalog if line.startswith("sap_")}
-        assert len(documented) == 45
+        assert len(documented) == 48
         assert "报表查询规则.png" not in expected
         guide = chr(10).join(z.read("智能体权限设置.txt").decode("utf-8-sig").splitlines())
         rules = json.JSONDecoder().raw_decode(guide[guide.index("{"):])[0]["permissions"]
@@ -496,7 +496,7 @@ with tempfile.TemporaryDirectory(prefix="SAP test 中文 ") as d:
             assert data['preferences']['keep'] and not (home/'.claude.json').exists()
             entry = data.get('mcpServers', {}).get('sap-gui-stable')
             if entry:
-                assert entry['args'] == ['serve'] and P(entry['command']).is_file()
+                assert entry['args'] == ['serve','claude-desktop'] and P(entry['command']).is_file()
                 assert '配置正常' in result.stdout.decode()
             return entry
         assert not desktop('status')

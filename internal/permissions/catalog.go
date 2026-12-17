@@ -84,6 +84,9 @@ func Catalog() []Tool {
 		{"sap_select_tab", "切换标签页", "界面交互", ""},
 		{"sap_select_table_rows", "选择表格行", "界面交互", ""},
 		{"sap_open_table_cell", "打开单元格", "界面交互", ""},
+		{"sap_check_update", "检查更新", "系统管理", ""},
+		{"sap_install_update", "安装更新", "系统管理", ""},
+		{"sap_update_status", "更新进度", "系统管理", ""},
 		{"sap_connect", "新建连接", "系统管理", ""},
 		{"sap_connect_existing", "绑定已有会话", "系统管理", ""},
 		{"sap_disconnect", "断开连接", "系统管理", ""},
@@ -97,6 +100,10 @@ func Catalog() []Tool {
 	for i, t := range list {
 		risk := "可能涉及业务信息。"
 		switch t.Name {
+		case "sap_install_update":
+			risk = "需要本机确认。"
+		case "sap_check_update", "sap_update_status":
+			risk = "更新信息。"
 		case "sap_export_excel":
 			risk = "写入本地文件。"
 		case "sap_cancel_export", "sap_disconnect", "sap_connect_existing":

@@ -7,7 +7,7 @@ import (
 
 func TestCatalogParity(t *testing.T) {
 	specs := sap.Tools()
-	if len(specs) != 45 || len(Catalog()) != 45 {
+	if len(specs) != 48 || len(Catalog()) != 48 {
 		t.Fatal("tool count")
 	}
 	names := map[string]bool{}
@@ -22,7 +22,7 @@ func TestCatalogParity(t *testing.T) {
 	}
 	for _, p := range []string{"推荐配置", "严格只读", "查询优先", "跟随客户端"} {
 		m := Preset(p)
-		if len(m) != 45 {
+		if len(m) != 48 {
 			t.Fatal(p)
 		}
 		for name, mode := range m {
@@ -43,7 +43,7 @@ func TestCatalogParity(t *testing.T) {
 
 func TestClientPresetCounts(t *testing.T) {
 	for name, want := range map[string]map[Mode]int{
-		"推荐配置": {Allow: 22, Ask: 23}, "查询优先": {Allow: 23, Ask: 22}, "严格只读": {Allow: 21, Deny: 24}, "跟随客户端": {Default: 45},
+		"推荐配置": {Allow: 22, Ask: 26}, "查询优先": {Allow: 23, Ask: 25}, "严格只读": {Allow: 21, Deny: 27}, "跟随客户端": {Default: 48},
 	} {
 		got := map[Mode]int{}
 		for _, m := range Preset(name) {
@@ -52,6 +52,16 @@ func TestClientPresetCounts(t *testing.T) {
 		for mode, n := range want {
 			if got[mode] != n {
 				t.Fatalf("%s: got %v, want %v", name, got, want)
+			}
+		}
+	}
+}
+
+func TestUpdatePresets(t *testing.T) {
+	for _, tool := range []string{"sap_check_update", "sap_install_update", "sap_update_status"} {
+		for preset, mode := range map[string]Mode{"推荐配置": Ask, "查询优先": Ask, "严格只读": Deny, "跟随客户端": Default} {
+			if got := Preset(preset)[tool]; got != mode {
+				t.Errorf("%s %s: %v, want %v", preset, tool, got, mode)
 			}
 		}
 	}

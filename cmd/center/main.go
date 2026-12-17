@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
 	"os"
@@ -9,11 +10,15 @@ import (
 	"path/filepath"
 	"sap-gui-stable/internal/sap"
 	"sap-gui-stable/internal/setup"
+	"sap-gui-stable/internal/update"
 	"slices"
 	"strings"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] != "--check-bundle" && os.Args[1] != "--check-ui" {
+		os.Exit(command(os.Args[1:]))
+	}
 	// Never propagate the isolated C/E runtime switch to child processes.
 	if os.Getenv("SAP_CENTER_STRESS_PREEMPT") == "1" && os.Getenv("GODEBUG") == "asyncpreemptoff=1" {
 		os.Unsetenv("SAP_CENTER_STRESS_PREEMPT")
@@ -126,6 +131,64 @@ func main() {
 		}
 		return names
 	}
+	var onlineClient *walk.ComboBox
+	onlineNames := []string{"workbuddy", "codex", "claude", "claude-desktop"}
+	onlineAction := func(rollback bool) func() {
+		return func() {
+			idx := onlineClient.CurrentIndex()
+			if idx < 0 {
+				refresh("请先选择要更新的客户端。")
+				return
+			}
+			name := onlineNames[idx]
+			if rollback && !confirm("仅回退 "+name+" 的 SAP MCP 到上一版本？") {
+				return
+			}
+			c.start("正在检查 "+name+" 的版本", 30, rollback, func(ctx context.Context) func() {
+				fail := func(e error) func() { return func() { refresh(setup.MaintenanceMessage(e)) } }
+				group, e := setup.ForClient(name)
+				if e != nil {
+					return fail(e)
+				}
+				v, a, e := group.Installed(name)
+				if e != nil {
+					return fail(e)
+				}
+				if v == "" {
+					return func() { refresh(name + " 尚未安装 SAP MCP。") }
+				}
+				if rollback {
+					e = group.RollbackOnline(name)
+					if e != nil {
+						return fail(e)
+					}
+					v, _, e = group.Installed(name)
+					if e != nil {
+						return fail(e)
+					}
+					return func() { refresh(name + " 已回退至 " + v + "，请在任务结束后重启客户端。") }
+				}
+				m, e := update.Check(ctx, true)
+				if e != nil {
+					return fail(e)
+				}
+				note := fmt.Sprintf("%s 当前版本 %s，最新稳定版 %s\r\n更新记录 · %s\r\n%s", name, v, m.Version, m.Published.Local().Format("2006-01-02"), m.Notes)
+				return func() {
+					// refresh starts a task, so defer it until the confirmation gate is free.
+					if !update.Newer(m.Version, v) || !confirm(note+"\r\n是否立即升级？") {
+						refresh(note)
+						return
+					}
+					c.start("正在下载并校验更新", 240, true, func(ctx context.Context) func() {
+						if e := update.Install(ctx, name, a, v, m); e != nil {
+							return fail(e)
+						}
+						return func() { refresh(name + " 已升级至 " + m.Version + "，请在任务结束后重启客户端。") }
+					})
+				}
+			})
+		}
+	}
 	runProbe := func(live bool, prefix string) {
 		names := selectedClients()
 		if len(names) == 0 {
@@ -209,7 +272,7 @@ func main() {
 							}
 							if key == "install" {
 								note := "配置已更新，请重启所选客户端。工具授权请在智能体内设置。"
-								refresh(note + " 本机握手和 45 项工具验证通过。\r\n" + notes)
+								refresh(note + " 本机握手和 48 项工具验证通过。\r\n" + notes)
 								return
 							}
 							refresh(notes + label + "完成。请重新打开所选客户端并检查工具清单。")
@@ -238,6 +301,7 @@ func main() {
 				}},
 				Composite{AssignTo: &maintenance, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
 					section("客户端与安装"),
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{ComboBox{AssignTo: &onlineClient, Model: []string{"WorkBuddy", "Codex", "Claude Code", "Claude Desktop"}, CurrentIndex: 0}, PushButton{Text: "检查更新", OnClicked: onlineAction(false)}, PushButton{Text: "回退版本", OnClicked: onlineAction(true)}, HSpacer{}}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude Code"), HSpacer{}}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{ComboBox{AssignTo: &arch, Model: labels, CurrentIndex: idx}, PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "安装 / 修复", OnClicked: action("install", "安装或修复", false)}, PushButton{MinSize: Size{Height: 32, Width: 80}, Text: "卸载", OnClicked: action("uninstall", "卸载", false)}, HSpacer{}}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "安装 / 修复 Claude Desktop", OnClicked: action("install", "安装或修复", true)}, PushButton{MinSize: Size{Height: 32}, Text: "卸载 Desktop", OnClicked: action("uninstall", "卸载", true)}, HSpacer{}}}}},

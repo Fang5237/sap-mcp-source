@@ -20,9 +20,12 @@ import (
 )
 
 type upgrade struct {
-	binary []byte
-	notes  []string
-	probe  func(context.Context, string, bool) (string, error)
+	online  bool
+	initial bool
+	arch    string
+	binary  []byte
+	notes   []string
+	probe   func(context.Context, string, bool) (string, error)
 }
 
 func (u *upgrade) warn(s string) { u.notes = append(u.notes, s) }

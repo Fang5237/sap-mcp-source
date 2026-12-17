@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sap-gui-stable/internal/sap"
+	"sap-gui-stable/internal/update"
 	"slices"
 	"strings"
 	"time"
@@ -342,6 +343,18 @@ func (env Environment) run(action string, clients []string, source string, publi
 					unused[p] = true
 				}
 				entries = []string{target}
+				if job.initial && prev != "" {
+					return "", conflict
+				}
+				if job.online {
+					if prev == "" || !intact(prev) || archOf(prev) != job.arch || !update.Newer(sap.Version, versionOf(prev)) {
+						return "", errors.New("升级版本或安装记录不匹配")
+					}
+					if same, err := edit(client, snap.files[client], prev, prev); err != nil || !bytes.Equal(same, snap.files[client]) {
+						return "", conflict
+					}
+					entries = []string{prev, target}
+				}
 			} else if prev != target {
 				entries = append(entries, target)
 			}
@@ -364,7 +377,7 @@ func (env Environment) run(action string, clients []string, source string, publi
 		}
 		before := snap.files[client]
 		var after []byte
-		if job != nil && action == "install" {
+		if job != nil && !job.online && !job.initial && action == "install" {
 			after, e = env.migrate(client, before, prev, target, unused, job)
 		} else {
 			after, e = edit(client, before, prev, current(entries))

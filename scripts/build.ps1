@@ -39,11 +39,11 @@ try {
     & python (Join-Path $PSScriptRoot 'walk_overlay.py')
     if ($LASTEXITCODE) { throw 'Walk overlay generation failed' }
     $overlay = '-modfile=' + (Join-Path $root 'build/walk-overlay/center.mod')
-    foreach ($component in 'center','setup','sap-gui-stable') {
+    foreach ($component in 'center','setup','bootstrap','sap-gui-stable') {
         $architectures = if ($component -in 'sap-gui-stable','center') { '386,amd64' } else { '386' }
         $info = @{ProductName='SAP GUI Stable';InternalName=$component;FileDescription="SAP GUI Stable $component"}
         $resource = @{RT_VERSION=@{'#1'=@{'0000'=@{info=@{'0409'=$info}}}}}
-        if ($component -in 'center','setup') {
+        if ($component -in 'center','setup','bootstrap') {
             $resource.RT_MANIFEST=@{'#1'=@{'0409'='app.manifest'}}
         }
         $json=Join-Path $root "cmd/$component/version-$([guid]::NewGuid()).json"
@@ -84,6 +84,11 @@ try {
         }
     }
     $env:GOARCH='386'
+    $bootstrap=Join-Path $stage 'SAP-MCP-Setup.exe'
+    Invoke-CheckedGo build -trimpath -buildvcs=false -ldflags '-s -w' -o $bootstrap ./cmd/bootstrap
+    # Use the actual distribution filename to catch Windows elevation prompts.
+    & $bootstrap --help 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Bootstrap launch check failed' }
     $center=Join-Path $stage '管理中心.exe'
     Invoke-CheckedGo build $overlay -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o $center ./cmd/center
     if ($SigningThumbprint) { Invoke-ReleaseSigning -Paths @($center) @signing }

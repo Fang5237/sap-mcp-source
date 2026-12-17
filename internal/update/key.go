@@ -1,0 +1,3 @@
+package update
+
+const PublicKey = "64d1afd6e46ee054215919a007cb2a501c977d8a7acf41c3cf3616a035c8a715"

@@ -162,7 +162,7 @@ func probeService(ctx context.Context, path string, live, strict bool) (string, 
 	defer s.Close()
 	if strict {
 		info := s.InitializeResult().ServerInfo
-		if info == nil || info.Name != sap.Name || info.Version != sap.Version || len(sap.Tools()) != 45 {
+		if info == nil || info.Name != sap.Name || info.Version != sap.Version || len(sap.Tools()) != 48 {
 			return "", fmt.Errorf("内置服务名称、版本或工具数量不匹配")
 		}
 	}

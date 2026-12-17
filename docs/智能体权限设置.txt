@@ -1,4 +1,4 @@
-智能体权限设置 | SAP GUI Stable 2.0.5
+智能体权限设置 | SAP GUI Stable 2.1.0
 
 管理中心 → 智能体权限设置 → 选择客户端 → 调整工具 → 预览并保存。默认表示跟随客户端，可能直接执行。通用按键、按钮、菜单和弹窗建议询问。允许可能包含保存或过账。恢复只适用于上次保存后未被修改的配置。
 WorkBuddy 5.13.1 与 Claude Code 2.1.346 隔离测试中等待 3 秒后读取了新权限。Codex 0.177.3 请新建对话或重载 MCP，旧对话可能仍按原权限执行。收紧权限后先停止旧任务。桌面客户端未逐一实测，若未生效请完全退出（包括托盘）并重开。
@@ -8,10 +8,10 @@ SAP 助手把工具授权交给调用它的智能体客户端。客户端发出�
 在支持三档并执行该策略的客户端中，“拒绝”阻止调用，“询问”在智能体对话内等待本人决定，“完全允许”直接执行。
 SAP 助手不再通过 Windows 确认框执行这三种授权。
 
-升级后服务统一提供 45 项工具。旧版只读限制已取消，原先隐藏的 21 项工具也会显示。首次使用前请在智能体内核对权限，特别是按键、按钮和菜单，它们可能保存或提交数据。新增工具沿用客户端现有策略，安装器不自动扩大允许范围。sap_inspect_context 和 sap_wait_for_screen 可用于读取结构和等待，其他新增工具会改变界面或选择状态。
+升级后服务统一提供 48 项工具。旧版只读限制已取消，原先隐藏的 21 项工具也会显示。首次使用前请在智能体内核对权限，特别是按键、按钮和菜单，它们可能保存或提交数据。新增工具沿用客户端现有策略，安装器不自动扩大允许范围。sap_inspect_context 和 sap_wait_for_screen 可用于读取结构和等待，其他新增工具会改变界面或选择状态。
 
 如何选方案
-推荐配置允许常用查看与条件核对，导出和通用交互会请求询问。查询优先额外允许导出到本机。严格只读仅允许预设的 21 项查看及连接工具，拒绝其余 24 项工具，包括导出、取消导出及断开会话。跟随客户端会移除所选工具的单独设置，仍可能被已有规则允许或禁止。
+推荐配置允许常用查看与条件核对，导出和通用交互会请求询问。查询优先额外允许导出到本机。严格只读仅允许预设的 21 项查看及连接工具，拒绝其余 27 项工具，包括导出、取消导出及断开会话。跟随客户端会移除所选工具的单独设置，仍可能被已有规则允许或禁止。
 
 保存前核对所有改动和同步目标。保存只修改勾选客户端对应的变化项。配置冲突时先检查客户端已有规则。恢复上次备份仅撤回该客户端最近一次权限保存，配置被其他程序修改后无法直接恢复。管理中心只保存配置，不能代替客户端重新加载或撤销执行中的任务。
 
@@ -40,6 +40,9 @@ WorkBuddy
       "mcp__sap-gui-stable__sap_get_export_status"
     ],
     "ask": [
+      "mcp__sap-gui-stable__sap_update_status",
+      "mcp__sap-gui-stable__sap_install_update",
+      "mcp__sap-gui-stable__sap_check_update",
       "mcp__sap-gui-stable__sap_select_checkbox",
       "mcp__sap-gui-stable__sap_set_multi_selection",
       "mcp__sap-gui-stable__sap_select_dropdown",
@@ -89,6 +92,15 @@ approval_mode = "prompt"
 [mcp_servers.sap-gui-stable.tools.sap_press_button]
 approval_mode = "prompt"
 
+[mcp_servers.sap-gui-stable.tools.sap_check_update]
+approval_mode = "prompt"
+
+[mcp_servers.sap-gui-stable.tools.sap_install_update]
+approval_mode = "prompt"
+
+[mcp_servers.sap-gui-stable.tools.sap_update_status]
+approval_mode = "prompt"
+
 [mcp_servers.sap-gui-stable.tools.sap_health_check]
 approval_mode = "approve"
 
@@ -111,4 +123,4 @@ python -u scripts/check_permissions.py workbuddy --session-mode bypassPermission
 这两项用于诊断 WorkBuddy 的规则冲突和免确认模式行为。后一个命令会明确输出 ask_bypassed=true，它说明客户端绕过了询问，不能据此认定该模式符合逐工具询问要求。
 隔离引擎测试不能代替员工桌面查看审批卡片、重启后的配置载入和实际工作流程验收。SAP 自身显示的业务对话框继续由 SAP 控制。
 
-若仍看到标题为「SAP 智能助手 · 仅允许本次请求？」且标注 40 秒取消的 Windows 窗口，请先核对客户端实际启动的服务路径与版本。完全退出旧客户端进程，安装 / 修复后重新打开并新建对话。WorkBuddy 托盘进程也需退出。该窗口来自旧版助手，V2.0.5 服务不再创建此类操作确认。客户端自身的询问继续按其原生策略处理，保留或调整应由本人决定。
+若仍看到标题为「SAP 智能助手 · 仅允许本次请求？」且标注 40 秒取消的 Windows 窗口，请先核对客户端实际启动的服务路径与版本。完全退出旧客户端进程，安装 / 修复后重新打开并新建对话。WorkBuddy 托盘进程也需退出。该窗口来自旧版助手，V2.1.0 服务不再创建此类操作确认。客户端自身的询问继续按其原生策略处理，保留或调整应由本人决定。

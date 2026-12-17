@@ -38,7 +38,7 @@ func TestProcessLease(t *testing.T) {
 	}
 }
 func TestInteractiveTools(t *testing.T) {
-	if len(Tools()) != 45 {
+	if len(Tools()) != 48 {
 		t.Fatal("inventory")
 	}
 	for _, spec := range interactions() {

@@ -16,10 +16,10 @@ def main():
         for i in range(100):
             proc = subprocess.run([probe, target], capture_output=True, timeout=100, check=True)
             if not all(marker in proc.stdout for marker in (
-                b'PASS initialize, tools/list 45 ', b'PASS legacy marker ignored')):
+                b'PASS initialize, tools/list 48 ', b'PASS legacy marker ignored')):
                 raise RuntimeError((arch, i+1, 'incomplete probe'))
             if (i+1) % 10 == 0:
-                print(arch, i+1, 'PASS initialize, 45 tools, legacy marker ignored', flush=True)
+                print(arch, i+1, 'PASS initialize, 48 tools, legacy marker ignored', flush=True)
 
 
 if __name__ == '__main__':

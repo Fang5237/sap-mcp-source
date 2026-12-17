@@ -156,9 +156,11 @@ with tempfile.TemporaryDirectory(prefix="sap-client-", dir=ROOT / "build") as te
     proc = subprocess.Popen([executable], env=env, cwd=temp)
     try:
         main = window("管理中心")
+        # The native window can appear before the initial status refresh completes.
+        wait(lambda: any("选择客户端后" in text(h) for h in textedit(main)))
         click(main, "智能体权限设置")
         editor = window("· 智能体权限设置")
-        wait(lambda: len(radios(editor)) == 180)
+        wait(lambda: len(radios(editor)) == 48 * 4)
         time.sleep(0.5)
         bounds = gui.GetWindowRect(editor)
         assert bounds[2]-bounds[0] >= 900 and bounds[3]-bounds[1] >= 700, bounds
@@ -197,7 +199,7 @@ with tempfile.TemporaryDirectory(prefix="sap-client-", dir=ROOT / "build") as te
         assert "mcp__sap-gui-stable__sap_health_check" in json.loads(files["workbuddy"].read_text())["permissions"]["allow"]
         restore(editor)
         assert files["workbuddy"].read_bytes() == original["workbuddy"]
-        print("PASS 45 tools, search, draft retention, preview, native save and restore")
+        print("PASS 48 tools, search, draft retention, preview, native save and restore")
         click(editor, "询问")
         click(editor, "同步至其他客户端")
         click(editor, "Codex")

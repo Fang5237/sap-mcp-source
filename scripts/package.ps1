@@ -12,12 +12,12 @@ $docNames=[string[]](Get-ChildItem (Join-Path $root 'docs') -File | Where-Object
 [Array]::Sort($docNames,[StringComparer]::Ordinal)
 foreach($docName in $docNames){
     $doc=Get-Item -LiteralPath (Join-Path $root "docs/$docName")
-    if ($Bundle -and $docName -eq "管理中心.png") {continue}
+    if ($Bundle -and [IO.Path]::GetExtension($docName) -eq '.png') {continue}
     Copy-Item -LiteralPath $doc.FullName -Destination $Release -Force
     $files+=$doc.Name
 }
 if ($Certificate) { Update-SignedReleaseNotes $Release -Bundle:$Bundle }
-$modules=go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/setup ./cmd/sap-gui-stable ./cmd/center
+$modules=go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/bootstrap ./cmd/setup ./cmd/sap-gui-stable ./cmd/center
 if($LASTEXITCODE){throw 'Cannot enumerate Go dependencies'}
 $modules+=('Go runtime|'+(go env GOROOT))
 $orderedModules = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

@@ -110,7 +110,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     config = home / "config.toml"
     peers = (home / ".workbuddy/mcp.json", home / ".claude.json")
     clients = ("Codex", "WorkBuddy", "Claude Code")
-    combo = next(h for h in controls if gui.GetClassName(h).lower() == "combobox")
+    combo = next(h for h in controls if gui.GetClassName(h).lower() == "combobox" and gui.SendMessage(h,win32con.CB_GETCOUNT,0,0)==3)
     detected = gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
     assert detected in (0, 1, 2)
     status = next(
@@ -205,7 +205,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         mutex.Close()
     print("PASS concurrent installation refused before writes")
     answer("安装 / 修复", "386")
-    expect("45 项工具验证通过")
+    expect("48 项工具验证通过")
     first = installed_program()
     saved = state.read_bytes()
     for bad in (b"", b"{"):
@@ -215,11 +215,11 @@ def check_first_install(main, controls, click, edit_text, home, release):
         assert state.read_bytes()==bad and first.exists()
     state.unlink()
     answer("安装 / 修复", "386")
-    expect("45 项工具验证通过")
+    expect("48 项工具验证通过")
     assert state.read_bytes()==saved and installed_program()==first
     select(["Codex"],2)
     answer("安装 / 修复","amd64")
-    expect("45 项工具验证通过")
+    expect("48 项工具验证通过")
     second=installed_program()
     assert first!=second and not first.exists()
     assert len(json.loads(state.read_bytes())["codex"])==1
@@ -252,7 +252,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
         "PASS denied config directory, intact peer and state, no staging files, retained export sentinel"
     )
     answer("安装 / 修复", "codex、workbuddy、claude")
-    expect("45 项工具")
+    expect("48 项工具")
     assert all(p.is_file() for p in peers)
     click("本机自检")
     expect("Codex、WorkBuddy、Claude Code 配置和程序完整。MCP 本机握手通过")
@@ -284,7 +284,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     assert peers[0].read_bytes() == missing_bytes
     assert [p.read_bytes() for p in (config, peers[1], state)] == untouched
     answer("安装 / 修复", "workbuddy")
-    expect("45 项工具验证通过")
+    expect("48 项工具验证通过")
     click("本机自检")
     expect("WorkBuddy 配置和程序完整。MCP 本机握手通过")
     assert json.loads(peers[0].read_bytes()) == json.loads(original)
@@ -400,13 +400,13 @@ def check_navigation(main, controls):
         and gui.IsWindowEnabled(h)
         and gui.GetWindowLong(h, win32con.GWL_STYLE) & win32con.WS_TABSTOP
     }
-    assert len(expected) == 17, len(expected)
+    assert len(expected) == 20, len(expected)
     assert {
         "Codex",
         "WorkBuddy",
         "Claude Code",
         "安装 / 修复",
-        "安装 / 修复 Claude Desktop", "卸载 Desktop",
+        "安装 / 修复 Claude Desktop", "卸载 Desktop", "检查更新", "回退版本",
         "卸载",
         "智能体权限设置",
         "选择导出位置",
@@ -438,13 +438,15 @@ def check_navigation(main, controls):
         assert not gui.GetWindowLong(viewport, win32con.GWL_STYLE) & win32con.WS_HSCROLL
         check_permission_hint(controls)
         seen = set()
-        for _ in range(len(expected) + 3):
+        trace = []
+        for _ in range(len(expected) * 2):
             current = focused_control()
             gui.PostMessage(current, win32con.WM_KEYDOWN, win32con.VK_TAB, 1)
             focused_control(current)
             time.sleep(0.05)
             now = focused_control(current)
             seen.add(now)
+            trace.append((gui.GetClassName(now),gui.GetWindowText(now)[:16]))
             x, y = gui.ClientToScreen(viewport, (0, 0))
             _, _, w, h = gui.GetClientRect(viewport)
             x_left, t, r, b = gui.GetWindowRect(now)
@@ -458,7 +460,7 @@ def check_navigation(main, controls):
                 snapshot(main, f"center-tab-{width}.png")
             if expected <= seen:
                 break
-        assert expected <= seen, [gui.GetClassName(h) for h in expected - seen]
+        assert expected <= seen, ([gui.GetClassName(h) for h in expected - seen],trace)
         print(
             "PASS Tab",
             len(expected),
@@ -655,7 +657,7 @@ with tempfile.TemporaryDirectory(prefix="sap-client-", dir=root / "build") as d:
 
         wait_for(
             lambda: any(
-                "MCP 本机握手通过，45 项工具" in edit_text(h)
+                "MCP 本机握手通过，48 项工具" in edit_text(h)
                 and "本机自检无法确认客户端已连接" in edit_text(h)
                 for h in controls
                 if gui.GetClassName(h).lower() == "edit"
@@ -685,7 +687,7 @@ with tempfile.TemporaryDirectory(prefix="sap-client-", dir=root / "build") as d:
                     text = edit_text(h)
                     if "未通过检查" in text:
                         raise AssertionError(text.split("\r\n\r\n")[0])
-                    if "配置已更新" in text and "45 项工具" in text:
+                    if "配置已更新" in text and "48 项工具" in text:
                         return True
                 return False
 
@@ -723,7 +725,7 @@ with tempfile.TemporaryDirectory(prefix="sap-client-", dir=root / "build") as d:
             content = message[len(prefix) : -len(suffix)]
             assert "如提示信任" not in content and ".exe" not in content.lower()
             assert (
-                "预期 45 项工具" in content
+                "预期 48 项工具" in content
                 and d not in content
                 and "尚未创建" in content
             )

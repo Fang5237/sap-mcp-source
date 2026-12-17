@@ -10,7 +10,7 @@ import win32gui as gui
 import win32process
 
 
-def install(exe, home, client, arch, *, desktop=False, split=False):
+def install(exe, home, client, arch, *, desktop=False, keep_desktop=False, rollback=False, online_upgrade=False, split=False, tool_count=48):
     home = Path(home).resolve()
     if not __debug__ or not home.is_dir() or home == Path.home() or not home.name.startswith('sap-client-'):
         raise ValueError('Expected disposable sap-client profile')
@@ -32,8 +32,8 @@ def install(exe, home, client, arch, *, desktop=False, split=False):
             gui.EnumWindows(collect, None)
         return result
 
-    def wait(fn):
-        until = time.monotonic() + 35
+    def wait(fn, timeout=35):
+        until = time.monotonic() + timeout
         while time.monotonic() < until and proc.poll() is None:
             value = fn()
             if value:
@@ -52,7 +52,37 @@ def install(exe, home, client, arch, *, desktop=False, split=False):
         status = wait(lambda: next((h for h in items if gui.GetClassName(h).lower() == 'edit' and '选择客户端后' in text(h)), None))
         labels = {gui.GetWindowText(h): h for h in items}
         assert '回退上一版' not in labels
-        combo = next(h for h in items if gui.GetClassName(h).lower() == 'combobox')
+        combo = next(h for h in items if gui.GetClassName(h).lower() == 'combobox' and gui.SendMessage(h,wc.CB_GETCOUNT,0,0)==3)
+        if rollback or online_upgrade:
+            assert not (rollback and online_upgrade)
+            selector = next(h for h in items if gui.GetClassName(h).lower() == 'combobox' and gui.SendMessage(h,wc.CB_GETCOUNT,0,0)==4)
+            index = ('workbuddy','codex','claude','claude-desktop').index(client)
+            gui.SendMessage(selector,wc.CB_SETCURSEL,index,0)
+            gui.SendMessage(gui.GetParent(selector),wc.WM_COMMAND,(gui.GetDlgCtrlID(selector)&65535)|(wc.CBN_SELCHANGE<<16),selector)
+            state = home / ('SAPGUIStable/desktop/state.json' if client=='claude-desktop' else 'SAPGUIStable/state.json')
+            before = state.read_bytes()
+            for choice in (wc.IDNO,wc.IDYES):
+                button = labels['检查更新' if online_upgrade else '回退版本']
+                wait(lambda: gui.IsWindowEnabled(button))
+                gui.PostMessage(button,wc.BM_CLICK,0,0)
+                try:
+                    dialog = wait(lambda: next((h for h in controls() if gui.GetClassName(h)=='#32770'),None))
+                except RuntimeError as exc:
+                    raise RuntimeError((choice, text(status), [text(h) for h in controls()])) from exc
+                prompt = ' '.join(text(h) for h in controls(dialog))
+                if online_upgrade:
+                    assert client in prompt and '2.0.5' in prompt and '2.1.0' in prompt, prompt
+                else:
+                    assert '仅回退 '+client+' ' in prompt
+                gui.PostMessage(gui.GetDlgItem(dialog,choice),wc.BM_CLICK,0,0)
+                wait(lambda: not gui.IsWindow(dialog))
+                if choice==wc.IDNO:
+                    assert state.read_bytes()==before
+            expected = ' 已升级至 2.1.0' if online_upgrade else ' 已回退至 2.0.5'
+            wait(lambda: client+expected in text(status), 245 if online_upgrade else 35)
+            gui.PostMessage(main,wc.WM_CLOSE,0,0)
+            assert proc.wait(timeout=10)==0
+            return
         for key, label in [('codex','Codex'),('workbuddy','WorkBuddy'),('claude','Claude Code')]:
             handle = labels[label]
             if bool(gui.SendMessage(handle, wc.BM_GETCHECK,0,0)) != (client in (key,"all")):
@@ -68,7 +98,7 @@ def install(exe, home, client, arch, *, desktop=False, split=False):
             assert expected in ' '.join(text(h) for h in controls(dialog))
             gui.PostMessage(gui.GetDlgItem(dialog,wc.IDYES),wc.BM_CLICK,0,0)
             wait(lambda: not gui.IsWindow(dialog))
-            wait(lambda: gui.IsWindowEnabled(labels[button]) and ('完成' in text(status) or '45 项工具验证通过' in text(status)))
+            wait(lambda: gui.IsWindowEnabled(labels[button]) and ('完成' in text(status) or f'{tool_count} 项工具验证通过' in text(status)))
 
         action('安装 / 修复','codex' if client=='all' else client)
         state = home / 'SAPGUIStable/state.json'
@@ -78,8 +108,9 @@ def install(exe, home, client, arch, *, desktop=False, split=False):
             action('安装 / 修复 Claude Desktop','claude-desktop')
             cfg = home / 'Claude/claude_desktop_config.json'
             assert 'sap-gui-stable' in json.loads(cfg.read_bytes())['mcpServers']
-            action('卸载 Desktop','claude-desktop')
-            assert 'sap-gui-stable' not in json.loads(cfg.read_bytes())['mcpServers']
+            if not keep_desktop:
+                action('卸载 Desktop','claude-desktop')
+                assert 'sap-gui-stable' not in json.loads(cfg.read_bytes())['mcpServers']
             assert original == state.read_bytes()
         gui.PostMessage(main,wc.WM_CLOSE,0,0)
         assert proc.wait(timeout=10) == 0

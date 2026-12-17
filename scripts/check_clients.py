@@ -1,6 +1,8 @@
 """Check client discovery with disposable profiles. WorkBuddy CLI uses an explicit config and list observer."""
 
 from release_version import VERSION, distribution_parser
+from center_install import install
+from check_online import invoke
 import json
 import os
 import pathlib
@@ -13,6 +15,11 @@ import time
 
 name = "sap-gui-stable"
 parser = distribution_parser()
+parser.add_argument(
+    "--previous",
+    type=pathlib.Path,
+    help="Earlier 48-tool management center for upgrade and rollback discovery",
+)
 parser.add_argument("--arch", choices=("386", "amd64"), default="amd64")
 parser.add_argument("client", choices=("claude", "codex", "workbuddy"))
 options = parser.parse_args()
@@ -68,10 +75,13 @@ if buddy:
     cli = next(
         (pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs/WorkBuddy/versions").glob(
             "*/resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs"
-        ), None
+        ),
+        None,
     )
     if cli is None:
-        parser.error("WorkBuddy CLI unavailable under LOCALAPPDATA/Programs/WorkBuddy/versions. Discovery was not tested.")
+        parser.error(
+            "WorkBuddy CLI unavailable under LOCALAPPDATA/Programs/WorkBuddy/versions. Discovery was not tested."
+        )
     cmd = [
         shutil.which("node"),
         cli,
@@ -85,11 +95,16 @@ if buddy:
         pathlib.Path(home) / ".workbuddy/mcp.json",
         "--strict-mcp-config",
     ]
-from center_install import install
-install(center,home,options.client,options.arch)
-if buddy:
+
+previous = options.previous.resolve(strict=True) if options.previous else None
+install(previous or center, home, options.client, options.arch)
+
+
+def observe_buddy():
+    global observed
     cfg = pathlib.Path(home) / ".workbuddy/mcp.json"
-    config = json.loads(cfg.read_text(encoding="utf-8-sig"))
+    original = cfg.read_bytes()
+    config = json.loads(original.decode("utf-8-sig"))
     entry = config["mcpServers"][name]
     observed = pathlib.Path(home) / "tools.json"
     entry["args"] = [
@@ -100,12 +115,13 @@ if buddy:
     ]
     entry["command"] = sys.executable
     cfg.write_text(json.dumps(config), encoding="utf8")
+    return cfg, original
 
 
 # Pin both public inventories independently of the service policy implementation.
 EXPECTED_TOOLS = set(
     """
-health_check list_instances list_connections connect_existing disconnect
+check_update install_update update_status health_check list_instances list_connections connect_existing disconnect
 get_session_info get_screen_info read_field read_fields read_table get_screen_tree
 find_control get_status_bar get_popup list_tables get_selection_screen
 wait_ready get_table_summary export_excel get_export_status cancel_export
@@ -125,6 +141,16 @@ def check_names(tools):
 
 
 def discover():
+    if not buddy:
+        return discover_client()
+    cfg, original = observe_buddy()
+    try:
+        discover_client()
+    finally:
+        cfg.write_bytes(original)
+
+
+def discover_client():
     if buddy:
         observed.unlink(missing_ok=True)
     p = sp.Popen(
@@ -221,16 +247,44 @@ def discover():
 try:
     marker = pathlib.Path(home) / "SAPGUIStable" / "readonly"
     assert not marker.exists()
+    if previous:
+        prior = invoke(center, env, "status", options.client)["installed_version"]
+        assert prior and prior != VERSION
+        discover()
+        upgraded = invoke(
+            center, env, "apply-update", options.client, options.arch, confirm=True
+        )
+        assert (
+            upgraded["installed_version"] == VERSION and upgraded["restart_required"]
+        ), upgraded
+        assert upgraded["arch"] == options.arch
     discover()
     marker.write_text("1", encoding="ascii")
     discover()
     marker.unlink()
     discover()
+    if previous:
+        assert (
+            invoke(center, env, "rollback", options.client)["installed_version"]
+            == prior
+        )
+        discover()
+        print(
+            "PASS",
+            options.client,
+            options.arch,
+            prior,
+            "->",
+            VERSION,
+            "->",
+            prior,
+            "real client discovery",
+        )
     print(
         "PASS",
         options.client,
         options.arch,
-        "exact tool names after restart: 45 tools with and without legacy marker",
+        "exact tool names after restart: 48 tools with and without legacy marker",
     )
 finally:
     sandbox.cleanup()

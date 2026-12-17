@@ -286,5 +286,8 @@ func Tools() []Spec {
 			s.Description += " 默认仅返回结构。明细须 include_details=true，权限由客户端决定，读表需明确选列。"
 		}
 	}
-	return specs
+	return append(specs,
+		tool("check_update", "查询 SAP MCP 当前客户端和官方最新稳定版本，不需要 SAP 登录。", true, false, nil),
+		tool("install_update", "仅在员工明确要求升级 SAP MCP 时调用，在电脑上显示升级提示，仅升级当前客户端。", false, true, nil),
+		tool("update_status", "查看本机 SAP MCP 更新进度与重启状态。", true, false, nil))
 }

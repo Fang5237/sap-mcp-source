@@ -26,12 +26,11 @@ class ManualLinks(HTMLParser):
 
 def check_manual():
     docs = Path(__file__).resolve().parents[1] / 'docs'
-    files = {p.name for p in docs.iterdir() if p.suffix in ('.txt', '.html', '.png')}
-    files.discard('管理中心.png')
+    files = {p.name for p in docs.iterdir() if p.suffix in ('.txt', '.html')}
     for name in files:
         if name.endswith(('.html', '.txt')):
             text = (docs / name).read_text(encoding='utf-8-sig')
-            for stale in ('回退上一版', '安装程序.exe', '保留 bin 子目录', '恢复旧版'):
+            for stale in ('45 项', '45项', r'F:' + chr(92) + 'test', r'C:\Users', '回退上一版', '安装程序.exe', '保留 bin 子目录', '恢复旧版'):
                 if stale in text:
                     raise ValueError(f'Obsolete installation instruction in {name}: {stale}')
             if name.endswith('.html'):
@@ -73,22 +72,25 @@ def check(source):
             verify_previous(exe,Path(baseline),root,install)
         previous_center = os.getenv('SAP_TEST_PREVIOUS_CENTER')
         if previous_center:
-            verify_center_upgrade(exe, Path(previous_center), root, install)
+            verify_center_upgrade(exe, Path(previous_center), root, install, '2.0.4')
+        if prior := os.getenv('SAP_TEST_V205'):
+            verify_center_upgrade(exe,Path(prior),root,install,'2.0.5')
         print('PASS standalone payload, manual and UI')
 
 
-def verify_center_upgrade(exe, previous, root, install):
-    old_dir = root / 'previous-center'
+def verify_center_upgrade(exe, previous, root, install, prior):
+    old_dir = root / ('previous-center-'+prior)
     old_dir.mkdir()
     old_exe = shutil.copy2(previous, old_dir / '管理中心.exe')
-    if hashlib.sha256(old_exe.read_bytes()).hexdigest() != '2f9e88c69ce385df455d1d9c496ec64e8517024152e7aa556725b0c6af07aec2':
-        raise ValueError('Expected original 2.0.4 center')
+    expected={'2.0.4':'2f9e88c69ce385df455d1d9c496ec64e8517024152e7aa556725b0c6af07aec2','2.0.5':'a103f3532f3769ccdf84da2fc1168672ed197839b15b495f34e8e2f4abcda705'}
+    if hashlib.sha256(old_exe.read_bytes()).hexdigest() != expected[prior]:
+        raise ValueError(f'Expected original {prior} center')
     with tempfile.TemporaryDirectory(prefix='sap-client-') as profile:
         home = Path(profile)
         state = home / 'SAPGUIStable/state.json'
         config = home / '.workbuddy/mcp.json'
-        for center, version in ((old_exe, '2.0.4'), (exe, VERSION)):
-            install(center, profile, 'workbuddy', 'amd64')
+        for center, version in ((old_exe, prior), (exe, VERSION)):
+            install(center, profile, 'workbuddy', 'amd64',tool_count=45 if center==old_exe else 48)
             program, = json.loads(state.read_bytes())['workbuddy']
             path = Path(program)
             assert path.is_relative_to(home) and path.is_file() and path.parent.name.startswith(version + '-')
@@ -96,7 +98,7 @@ def verify_center_upgrade(exe, previous, root, install):
             if center == old_exe:
                 old = path
         assert not old.exists()
-        print(f'PASS actual V2.0.4 center to V{VERSION} and old executable cleanup')
+        print(f'PASS actual V{prior} center to V{VERSION} and old executable cleanup')
 
 
 def verify_previous(exe,baseline,root,install):
