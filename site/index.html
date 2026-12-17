@@ -3,5 +3,5 @@
 <main><small>WINDOWS　/　SAP GUI　·　V{{VERSION}}</small><h1>把 SAP 接入你的 AI 客户端</h1><p>支持 WorkBuddy、Codex、Claude Code 和 Claude Desktop。请先安装 SAP GUI。</p>
 <section><h2>复制这句话给 AI</h2><aside id="prompt">请阅读 https://fang5237.github.io/sap-mcp/install.md ，按照公司提供的 SHA-256 核验安装引导程序，仅为我当前使用的客户端安装 SAP MCP 并验证结果。</aside><button id="copy">复制安装指令</button><p>首次安装请向发布人索取独立发送的校验值。AI 不能运行本地程序时，请下载后手动核验。</p></section>
 <section><h2>手动安装</h2><a class="cta" href="{{BOOT_URL}}">下载 Windows 安装引导程序</a><p>引导程序 SHA-256<br><code>{{BOOT_HASH}}</code></p><p>程序未使用 Windows 商业证书。遇到组织策略限制请联系 IT。首次运行时选择当前客户端，成功后重启客户端。</p><a href="{{URL}}">下载完整管理中心（运行前另行核对内部发布的管理中心摘要）</a> · <a href="latest.json">管理中心校验信息</a></section>
-<footer><a href="changelog.html">更新记录</a><a href="help.html">使用帮助</a><a href="install.md">AI 安装说明</a></footer></main>
+<footer><a href="changelog.html">更新记录</a><a href="help.html">使用帮助</a><a href="install.md">AI 安装说明</a><a href="https://github.com/Fang5237/sap-mcp-source">项目源码</a></footer></main>
 <script>document.getElementById('copy').onclick=async function(){try{await navigator.clipboard.writeText(document.getElementById('prompt').textContent);this.textContent='已复制'}catch{this.textContent='请手动选中上方指令复制'}}</script></html>

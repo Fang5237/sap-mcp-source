@@ -8,6 +8,7 @@ import time
 import win32con as wc
 import win32gui as gui
 import win32process
+from release_version import VERSION
 
 
 def install(exe, home, client, arch, *, desktop=False, keep_desktop=False, rollback=False, online_upgrade=False, split=False, tool_count=48):
@@ -71,14 +72,14 @@ def install(exe, home, client, arch, *, desktop=False, keep_desktop=False, rollb
                     raise RuntimeError((choice, text(status), [text(h) for h in controls()])) from exc
                 prompt = ' '.join(text(h) for h in controls(dialog))
                 if online_upgrade:
-                    assert client in prompt and '2.0.5' in prompt and '2.1.0' in prompt, prompt
+                    assert client in prompt and '2.0.5' in prompt and VERSION in prompt, prompt
                 else:
                     assert '仅回退 '+client+' ' in prompt
                 gui.PostMessage(gui.GetDlgItem(dialog,choice),wc.BM_CLICK,0,0)
                 wait(lambda: not gui.IsWindow(dialog))
                 if choice==wc.IDNO:
                     assert state.read_bytes()==before
-            expected = ' 已升级至 2.1.0' if online_upgrade else ' 已回退至 2.0.5'
+            expected = f' 已升级至 {VERSION}' if online_upgrade else ' 已回退至 2.0.5'
             wait(lambda: client+expected in text(status), 245 if online_upgrade else 35)
             gui.PostMessage(main,wc.WM_CLOSE,0,0)
             assert proc.wait(timeout=10)==0

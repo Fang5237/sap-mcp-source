@@ -10,7 +10,7 @@ Connect an MCP client to an existing SAP GUI for Windows session. Inspect contro
 2. Select the service architecture that matches SAP GUI (386 or amd64). Choose Codex, Claude Code, Claude Desktop or WorkBuddy. Restart the selected client.
 3. Review the client's permissions before connecting. Start with sap_health_check in a test environment. Buttons, menu items and key presses can commit business data. Treat information returned to the model as sensitive.
 
-The 2.1.0 release exposes 48 tools. Check permissions after upgrading. Use sap_check_update to inspect the available version, sap_install_update to request a confirmed update and sap_update_status to check progress. Restart the affected client after an upgrade or rollback. Development builds may contain features absent from the latest release.
+Version 2.1.1 adds update prompts after active requests and exports finish. Review the release notes, defer for 24 hours or update the current client. Restart after upgrading from 2.1.0 to enable these prompts for future versions. The service exposes 48 tools. Check permissions after upgrading. Use sap_check_update to inspect the available version, sap_install_update to request a confirmed update and sap_update_status to check progress. Restart the affected client after an upgrade or rollback. Development builds may contain features absent from the latest release.
 
 ## Build on Windows
 
