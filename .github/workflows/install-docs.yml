@@ -1,0 +1,41 @@
+name: Update installation guide for v2.1.1
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: sap-mcp-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'Fang5237/sap-mcp-source' && github.ref == 'refs/heads/main' && github.actor == 'Fang5237'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release and render only the approved installation pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 scripts/install_docs_211.py
+  publish:
+    needs: verify
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.PUBLISHER_APP_PRIVATE_KEY }}
+          owner: Fang5237
+          repositories: sap-mcp
+          permission-contents: write
+      - name: Recheck hashes and update the installation pages
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: /usr/bin/python3 scripts/install_docs_211.py --publish

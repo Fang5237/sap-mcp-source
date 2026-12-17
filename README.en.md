@@ -8,21 +8,19 @@ Connect an MCP client to an existing SAP GUI for Windows session. Inspect contro
 
 ### Ask AI to install SAP MCP
 
-Paste this prompt into the client you want to use. Ask your administrator or publisher for the SHA-256 hash of the installer through an independent channel first.
+Paste this into your AI client. The AI verifies the download for you. No need to look up or enter a SHA-256 hash.
 
 ~~~text
-Install SAP MCP on Windows for this client only. If you cannot identify the client, ask me.
-Read and follow https://fang5237.github.io/sap-mcp/install.md (in Chinese).
-Ask me for the independently supplied SHA-256 hash of SAP-MCP-Setup.exe.
-Stop if the hash is missing or does not match. Match the service to the SAP GUI architecture.
-If SAP MCP is already installed, stop and point me to the upgrade instructions.
-Check the result and explain how to restart the client and verify the running version.
-Never ask for my SAP password. If you cannot run local programs, give me manual steps.
+Install SAP MCP on Windows for this client only. Follow the instructions at
+https://raw.githubusercontent.com/Fang5237/sap-mcp-source/main/site/install.md (in Chinese).
+Get the installer SHA-256 from the official GitHub release and verify the download automatically.
+Stop if verification fails or SAP MCP is already installed. Explain how to restart and verify.
+If you cannot run local programs, guide me through manual installation. Never ask for my SAP password.
 ~~~
 
 ### Install manually
 
-1. Download SAP-MCP-Setup.exe or SAP-MCP.exe from the distribution repository. Verify the digest through an independent trusted channel.
+1. Download SAP-MCP-Setup.exe from the [installation page](https://fang5237.github.io/sap-mcp/). In PowerShell, run `(Get-FileHash -Algorithm SHA256 ./SAP-MCP-Setup.exe).Hash` in the download folder. Run the installer only if its hash matches the one on the page.
 2. Select the service architecture that matches SAP GUI (386 or amd64). Choose Codex, Claude Code, Claude Desktop or WorkBuddy. Restart the selected client.
 3. Review the client's permissions before connecting. Start with sap_health_check in a test environment. Buttons, menu items and key presses can commit business data. Treat information returned to the model as sensitive.
 

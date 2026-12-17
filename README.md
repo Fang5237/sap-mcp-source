@@ -8,21 +8,19 @@
 
 ### 让 AI 帮你安装
 
-在要使用 SAP MCP 的客户端中，复制下面的提示词发给 AI。请提前向公司管理员或发布人索取独立提供的安装引导程序 SHA-256。
+把下面这段话发给你正在使用的 AI。它会自动核对安装文件，你无需查找或输入 SHA-256。
 
 ~~~text
-请帮我在 Windows 上安装 SAP MCP，只安装到当前客户端。无法识别客户端时先问我。
-请阅读 https://fang5237.github.io/sap-mcp/install.md 并按说明操作。
-先向我索取独立提供的 SHA-256，核对 SAP-MCP-Setup.exe。缺少校验值或校验不通过时停止。
-请根据 SAP GUI 位数选择服务。若已安装，请停止并提示我使用升级流程。
-安装后请检查结果，告诉我如何重启客户端并验证运行版本。不要索取 SAP 密码。
-如果你无法运行本地程序，请给我手动安装步骤。
+请帮我在 Windows 上安装 SAP MCP，只安装到当前客户端。请阅读并按以下说明操作：
+https://raw.githubusercontent.com/Fang5237/sap-mcp-source/main/site/install.md
+自动从 GitHub 正式版获取并核对安装包的 SHA-256。校验失败时停止，已安装则不要重复安装。
+完成后告诉我如何重启和验证。如果不能运行本地程序，请指导我手动安装。不要索取 SAP 密码。
 ~~~
 
 ### 手动安装
 
 1. 确认组织允许使用 SAP GUI Scripting，按[脚本启用指南](docs/SAP脚本启用指南.txt)准备环境。
-2. 从正式版页面下载 SAP-MCP-Setup.exe 或 SAP-MCP.exe，通过独立可信渠道核对摘要。选择与 SAP GUI 位数匹配的 386 或 amd64 服务。
+2. 从[安装中心](https://fang5237.github.io/sap-mcp/)下载 SAP-MCP-Setup.exe。在下载目录打开 PowerShell，运行 `(Get-FileHash -Algorithm SHA256 ./SAP-MCP-Setup.exe).Hash`，确认结果与页面上的引导程序 SHA-256 一致后再运行。选择与 SAP GUI 位数匹配的 386 或 amd64 服务。
 3. 选择 Codex、Claude Code、Claude Desktop 或 WorkBuddy，安装后重启客户端。先查看工具权限，用 sap_health_check 检查服务，再连接获准的测试会话。
 
 [工具清单](docs/工具清单.txt) · [常见问题与恢复](docs/常见问题与恢复.txt) · [安全反馈](SECURITY.md)
@@ -81,7 +79,7 @@ pwsh -NoProfile -File scripts/build.ps1
 
 ## V2.1.1 在线安装和更新
 
-管理中心的在线操作一次只选一个客户端。注册参数为 `serve <client>`，客户端标识为 `workbuddy`、`codex`、`claude` 或 `claude-desktop`。旧注册可继续使用原有业务工具，需用管理中心安装或修复后才能识别发起更新的客户端。在线升级保留前一版，普通安装与修复按原规则清理。首次安装使用独立核验的引导程序，发现已有安装时停止。
+管理中心的在线操作一次只选一个客户端。注册参数为 `serve <client>`，客户端标识为 `workbuddy`、`codex`、`claude` 或 `claude-desktop`。旧注册可继续使用原有业务工具，需用管理中心安装或修复后才能识别发起更新的客户端。在线升级保留前一版，普通安装与修复按原规则清理。首次安装使用已核验的引导程序，发现已有安装时停止。
 
 三个 MCP 工具均不接受参数。使用 `sap_check_update` 查看版本与说明，`sap_install_update` 在发现新版本后请求本机确认，`sap_update_status` 查看运行版本和进度。后台检查成功后缓存 24 小时。已发布的 V2.1.0 随成功的业务响应提示新版。手动请求升级时使用“是／否”确认框。升级至 V2.1.1 并重启客户端后，下次有新版时可使用三按钮提醒。支持三按钮提醒的服务会等待当前请求和导出结束再弹窗。选择“查看详情”可阅读更新说明，选择“稍后提醒”或关闭窗口后，当前客户端将在 24 小时内暂停对同一版本的自动提醒。只有点击“立即升级”才会升级当前客户端。更新后保存工作并重启对应客户端，检查运行版本。
 
