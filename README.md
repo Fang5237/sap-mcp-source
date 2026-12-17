@@ -1,6 +1,18 @@
-# SAP 智能助手
+# SAP MCP for Windows
 
-Windows 桌面 MCP 服务。员工只需保留 管理中心.exe，选择 SAP GUI 位数和客户端后安装。Claude Desktop 使用独立的安装与卸载按钮，和 Claude Code 分开维护。
+[English](README.en.md) · [安装与帮助](https://fang5237.github.io/sap-mcp/) · [下载正式版](https://github.com/Fang5237/sap-mcp/releases/latest) · [更新记录](CHANGELOG.md)
+
+通过 MCP 客户端操作本机已登录的 SAP GUI for Windows。可以读取界面和表格、设置查询条件、执行报表并导出 Excel。服务依赖 SAP GUI Scripting，操作受当前 SAP 用户权限约束。项目独立维护，与 SAP 官方无隶属关系。
+
+## 首次使用
+
+1. 确认组织允许使用 SAP GUI Scripting，按[脚本启用指南](docs/SAP脚本启用指南.txt)准备环境。
+2. 从正式版页面下载 SAP-MCP-Setup.exe 或 SAP-MCP.exe，通过独立可信渠道核对摘要。选择与 SAP GUI 位数匹配的 386 或 amd64 服务。
+3. 选择 Codex、Claude Code、Claude Desktop 或 WorkBuddy，安装后重启客户端。先查看工具权限，用 sap_health_check 检查服务，再连接获准的测试会话。
+
+[工具清单](docs/工具清单.txt) · [常见问题与恢复](docs/常见问题与恢复.txt) · [安全反馈](SECURITY.md)
+
+> 按键、菜单和按钮可能触发业务提交。先在测试环境验证权限，避免向模型传送敏感业务数据。源码主分支包含尚未发布的变更，正式功能以下载页为准。
 
 ## 升级与授权
 
@@ -14,20 +26,22 @@ V2.1.0 统一提供 48 项工具，忽略旧版只读标记。原先隐藏的 21
 
 - cmd 收录服务、管理中心、安装程序和离线探测入口。
 - internal 包含 SAP 操作、进程管理、安装和客户端权限配置。
-- docs 包含随包交付的离线说明、工具清单和截图。
+- docs 包含随包交付的离线说明和工具清单。
 - scripts 包含构建、签名和隔离测试。员工无需安装 Go 或 Python。
 
-## 开发与验证
+## 从源码构建
 
-Windows 开发机需安装 Go 1.26、PowerShell 7 和 Python 3。界面检查需要 pywin32 和 Pillow。请在独立源码副本中构建，避免覆盖正在使用的解压目录。
+在全新的 Windows 克隆中安装 Go 1.26、PowerShell 7 和 Python 3.11 以上版本。普通安装用户无需开发环境。
 
 ~~~powershell
-go test -p 1 ./...
-$env:SAP_TEST_PREVIOUS_CENTER = (Resolve-Path '.\dist\SAP-GUI-Stable-v2.0.4\管理中心.exe').Path
-pwsh -NoProfile -File scripts/build.ps1 -Baseline .\dist\SAP-GUI-Stable-v2.0.3.zip
+git clone https://github.com/Fang5237/sap-mcp-source.git
+Set-Location sap-mcp-source
+python -m pip install pywin32 Pillow cryptography
+go mod verify
+pwsh -NoProfile -File scripts/build.ps1
 ~~~
 
-构建会在 cmd/center/payload 暂存双架构服务、许可和文档。通过双架构测试、MCP 离线探测和单文件验证后，发布到 dist/SAP-GUI-Stable-v2.1.0/管理中心.exe。可选 -SigningThumbprint 会先签两个服务，再生成摘要并签管理中心。旧版 ZIP 工具只供历史版本内部维护。员工无需安装证书、Go 或 Python。
+构建脚本运行双架构测试和 MCP 探测，生成 dist 下的管理中心。历史升级验收需另备对应版本，详见[发布与验收](RELEASING.md)。
 
 ## V2.1.0 在线安装和更新
 
@@ -37,49 +51,8 @@ pwsh -NoProfile -File scripts/build.ps1 -Baseline .\dist\SAP-GUI-Stable-v2.0.3.z
 
 管理中心命令行支持 `status`、`check-update`、`update`、`rollback` 和 `install`。传入 `--client <client> --json`，首次安装可指定 `--arch 386` 或 `--arch amd64`。升级先查版本，用户确认后才传 `--confirm <版本号>`，版本发生变化时需再次确认。内部命令 `install-new` 和 `apply-update` 仅供已验证的引导和升级流程使用。回退前由调用方确认，成功后需重启。检查进程退出码和 JSON 中的 ok、client、installed_version、arch 与 restart_required。
 
-### 本地验收
+## 参与开发
 
-先在干净的隔离副本按上文构建，另外设置环境变量 `SAP_TEST_V205` 指向原版 V2.0.5 管理中心。下列 PowerShell 命令中的 `$bundle` 指向本次构建的 build/bundle-* 目录，包含双架构服务、引导程序和许可。使用 Python 3.11 及以上版本并安装 pywin32、cryptography、Pillow。
+请阅读[贡献指南](CONTRIBUTING.md)。公开历史按开发顺序整理，省略内部记录和截图，提交标识与原始开发库不同。源码与[正式分发仓库](https://github.com/Fang5237/sap-mcp)分开维护。
 
-~~~powershell
-$version = python scripts/release_version.py
-if ($LASTEXITCODE -or !$version) { throw '无法读取当前构建版本' }
-$release = (Resolve-Path "./dist/SAP-GUI-Stable-v$version").Path
-$center = Join-Path $release '管理中心.exe'
-python -X utf8 scripts/check_distribution.py $center (Join-Path $bundle 'THIRD-PARTY.txt')
-python -X utf8 scripts/check_online.py $center
-python -X utf8 scripts/check_center.py --dist ./dist
-python -X utf8 scripts/check_permission_center.py --release $release
-foreach ($arch in '386','amd64') {
-    foreach ($client in 'codex','claude','workbuddy') {
-        python -X utf8 scripts/check_clients.py $client --arch $arch --dist ./dist
-    }
-}
-~~~
-
-逐项核对退出码。安装验收使用同一 Windows 会话的安装锁，请串行运行，避免与 Go 测试并发。分发演练使用一次性密钥、模拟网络及真实子进程。Claude Desktop 还需在独立 Windows 测试用户下启动，确认重启后实际发现 48 项工具、取消升级不改配置、升级及回退后版本正确。检查四客户端无相互覆盖。真实 SAP 连线仅在获准的测试系统验证。
-
-本地预览可运行 `python -X utf8 scripts/stage_site.py --center <管理中心> --bootstrap <同批SAP-MCP-Setup.exe> --notices <同批THIRD-PARTY.txt> --out <尚不存在的预览目录>`。省略 `--signed` 时页面写入 `preview-only`，预览文件仅供本地检查。
-
-### 统一发布入口
-
-在维护机准备 PowerShell 7、Go、Python 3.11 以上、现有验收依赖及 GitHub CLI。保留 dist 内 V2.0.3 的 ZIP 与 V2.0.4、V2.0.5 的原版管理中心。先核对 Go 版本常量、同版本 releases 文本及站点模板中所有准备公开的内容。
-
-- 本地演练用 `pwsh -NoProfile -File scripts/publish.ps1 -Version 2.1.0 -DryRun`。构建副本保留在 build 下，执行双架构检查、旧版迁移及一次性密钥分发演练，不使用正式私钥或上传文件。用 `python -X utf8 scripts/check_publish.py` 模拟发布和回退。
-- 目标版本高于 V2.1.0 时，可追加 `-PreviousV210 <正式版 SAP-MCP.exe 的本地路径>`，先核对正式 SHA-256，再运行四客户端、双架构的手动和自动提醒演练。旧版程序用于安装和版本核对，弹窗由带临时签名源的当前代码模拟，重启后验证新包注册的实际服务。演练与其他安装测试须串行运行。
-- 仅对已批准的新版本执行 `pwsh -NoProfile -File scripts/publish.ps1 -Version <新版本号>`。正式发布前按下文完成密钥恢复验证。脚本拒绝重复或降级发布，先创建草稿核对三个资产，公开后回读下载内容，再按原 main 提交一次切换六个站点文件。站点回读通过才标记最新版本。仅单独发送内部校验通知，禁止上传整个构建目录。
-- 切换后验收失败时脚本尝试恢复旧站点和最新版本标记。网络不可用、并发更新或进程强制终止时需人工核对远端提交、站点签名和最新版本。草稿或已上传的新版本可能留在仓库，禁止覆盖同名资产。
-- 新版本测试可为 `scripts/check_clients.py` 指定 `--previous <旧版管理中心路径>`，要求旧版也有 48 项工具。测试使用临时配置，在安装、升级和回退后分别启动真实客户端。V2.1.0 到本地测试版 V2.1.1 的导出回归需将 `SAP_TEST_EXPORT_V210` 和 `SAP_TEST_EXPORT_NEXT` 设为两个管理中心的绝对路径，分别在 386 和 amd64 下运行 `go test -count=1 -v -run TestUpgradeDuringExport ./internal/sap`。
-
-### 公网发布后验收
-
-用本机已核验签名并生成的暂存目录执行 `python -X utf8 scripts/check_public_release.py <暂存目录> <本地V2.0.5管理中心路径>`。脚本逐字节核对公开页面、签名清单和资产，在隔离配置中按正式文件名启动引导程序，检查四客户端双架构安装、管理中心在线升级与回退。该步骤会多次下载完整安装包。若文件不一致，暂停分发，先检查部署记录、缓存和实际下载摘要。正式发布后优先使用新版本号修正问题，避免旧下载缓存与新摘要冲突。
-
-### 发布密钥与公开边界
-
-- 原始 Ed25519 私钥由发布人 Windows 用户的 DPAPI 保护。首次建钥只用于无公钥的新工程。丢失私钥时禁止重新初始化覆盖信任关系。
-- 发布人用交互式终端运行 `python scripts/publisher_recovery.py backup <离线介质路径>`，输入独立强口令，口令与备份分别保管。用 `verify` 校验。另一受控用户在相同公钥的干净工程用 `restore` 恢复，确认挑战签名及 DPAPI 重读通过。已有密钥会拒绝覆盖。不要将口令放入命令行或对话。
-- 计划轮换时发布由旧密钥签名的过渡版，内置新公钥，使用独立内部渠道下发新版引导摘要。当前单一静态清单不支持旧客户端跨过过渡版。切换后未迁移者用独立核验的新管理中心修复。若旧密钥可能泄露，停止在线更新，直接使用独立渠道重新建立信任。
-- V2.1.0 已发布，保留现有标签、下载地址和资产。后续正式发布须完成全部验收及正式密钥恢复验证，使用经批准的递增版本号。通过上面的统一发布入口生成签名清单和站点，确保 `releases/<新版本号>.txt` 与同批管理中心、引导程序及许可文件匹配。
-- 独立内部分发版本、文件名和两个 SHA-256。首次运行前先核对该渠道给出的对应摘要。网站与下载文件来自同一渠道，页面摘要不能独立建立信任。
-- 仅在明确授权后向 Fang5237/sap-mcp 的新标签 `v<新版本号>` 上传 assets 内的三个文件，再发布 pages 内的六个文件。签名按原始字节验证，禁止换行转换。排除源码、工作树、内部摘要文件、密钥、日志和截图。复核实际 HTTPS 下载、签名、摘要、首次安装与回退。清单或资源异常时停止推广并恢复上一组已验证清单及签名，已升级客户端在管理中心单独回退。
+自研源码采用 [Apache-2.0](LICENSE)。第三方依赖保留各自许可，构建时汇总至 THIRD-PARTY.txt。SAP GUI、客户端软件和商标归各自权利人所有。
