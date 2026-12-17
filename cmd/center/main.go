@@ -19,6 +19,23 @@ func main() {
 		os.Unsetenv("SAP_CENTER_STRESS_PREEMPT")
 		os.Unsetenv("GODEBUG")
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--check-bundle" {
+		for _, arch := range []string{"386", "amd64"} {
+			if _, err := serviceBytes(arch); err != nil {
+				os.Exit(4)
+			}
+		}
+		dir, err := os.MkdirTemp("", "sap-check-")
+		if err != nil {
+			os.Exit(5)
+		}
+		_, err = manual(dir)
+		os.RemoveAll(dir)
+		if err != nil {
+			os.Exit(6)
+		}
+		return
+	}
 	smoke := len(os.Args) == 2 && os.Args[1] == "--check-ui"
 	var w *walk.MainWindow
 	var viewport *walk.ScrollView
@@ -30,8 +47,16 @@ func main() {
 		walk.MsgBox(nil, "初始化失败", "无法定位个人配置目录", walk.MsgBoxIconError)
 		return
 	}
-	self, _ := os.Executable()
-	base := filepath.Dir(self)
+	desktop, deskErr := setup.Desktop()
+	if !smoke {
+		if e = env.Recover(); e != nil {
+			walk.MsgBox(nil, "安装恢复失败", setup.MaintenanceMessage(e), walk.MsgBoxIconError)
+			return
+		}
+		if deskErr == nil {
+			deskErr = desktop.Recover()
+		}
+	}
 
 	c := new(controller)
 	arches := []string{"", "386", "amd64"}
@@ -47,7 +72,10 @@ func main() {
 				found = env.Detected()
 				index = max(0, slices.Index(arches, setup.DetectArch()))
 			}
-			summary := env.SummaryContext(ctx)
+			summary := env.CenterSummary(ctx)
+			if deskErr == nil {
+				summary += "\r\n" + desktop.CenterSummary(ctx)
+			}
 			dir := sap.ExportDir()
 			return func() {
 				if first {
@@ -125,21 +153,36 @@ func main() {
 			runProbe(live, "")
 		}
 	}
-	action := func(key, label string) func() {
+	action := func(key, label string, separate bool) func() {
 		return func() {
 			names := selectedClients()
+			group := env
+			if separate {
+				if deskErr != nil {
+					refresh(deskErr.Error())
+					return
+				}
+				group = desktop
+				names = []string{setup.DesktopClient}
+			}
 			if len(names) == 0 {
 				refresh("请先选择客户端。")
 				return
 			}
+			archIndex := arch.CurrentIndex()
 			c.start("正在检查 MCP 程序完整性", 15, false, func(ctx context.Context) func() {
-				err := env.CheckActionContext(ctx, key, names)
+				var service []byte
+				var err error
+				choice := archIndex
+				if key == "install" && choice > 0 {
+					service, err = serviceBytes(arches[choice])
+				}
 				return func() {
 					if err != nil {
 						refresh("维护已停止。" + err.Error())
 						return
 					}
-					a := arch.CurrentIndex()
+					a := archIndex
 					if a < 1 && key == "install" {
 						refresh("请先确认 SAP GUI 位数。64 位 Windows 也能运行 32 位 SAP GUI。不确定时请联系 IT。")
 						return
@@ -147,27 +190,18 @@ func main() {
 					detail := "请先退出相关客户端。"
 					switch key {
 					case "install":
-						detail += "\r\n所选 SAP GUI 位数为 " + labels[a] + "。"
+						detail += "\r\n将替换同名配置并删除所选客户端中已识别的全部旧服务（含异名、禁用项）。外部程序保留。\r\n所选 SAP GUI 位数为 " + labels[a] + "。"
 						if idx > 0 && idx != a {
 							detail += "\r\n本机检测到 " + labels[idx] + "，与所选位数不同。未核实请选「否」并联系 IT。"
 						}
-					case "rollback":
-						detail += "\r\n回退到旧版后新版保护将不再生效。"
 					case "uninstall":
 						detail += "\r\n将移除所选客户端的托管配置，保留本地导出文件。"
 					}
 					if !confirm(label + "  " + strings.Join(names, "、") + "？\r\n" + detail) {
 						return
 					}
-					var source string
-					if key == "install" {
-						source = filepath.Join(base, "bin", "windows-"+arches[a], "sap-gui-stable.exe")
-					}
-					c.start("正在"+label, 30, true, func(context.Context) func() {
-						_, err := env.Apply(key, names, source)
-						if err == nil && key != "uninstall" {
-							err = env.Status(names)
-						}
+					c.start("正在"+label, 60, true, func(context.Context) func() {
+						notes, err := group.Maintain(key, names, service)
 						return func() {
 							if err != nil {
 								refresh(label + "未通过检查。\r\n" + setup.MaintenanceMessage(err))
@@ -175,10 +209,10 @@ func main() {
 							}
 							if key == "install" {
 								note := "配置已更新，请重启所选客户端。工具授权请在智能体内设置。"
-								runProbe(false, note+"\r\n")
+								refresh(note + " 本机握手和 45 项工具验证通过。\r\n" + notes)
 								return
 							}
-							refresh(label + "完成。请重新打开所选客户端并检查工具清单。")
+							refresh(notes + label + "完成。请重新打开所选客户端并检查工具清单。")
 						}
 					})
 				}
@@ -204,8 +238,9 @@ func main() {
 				}},
 				Composite{AssignTo: &maintenance, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
 					section("客户端与安装"),
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude"), ComboBox{AssignTo: &arch, Model: labels, CurrentIndex: idx}}},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "安装 / 修复", OnClicked: action("install", "安装或修复")}, PushButton{MinSize: Size{Height: 32, Width: 110}, Text: "回退上一版", OnClicked: action("rollback", "回退")}, PushButton{MinSize: Size{Height: 32, Width: 80}, Text: "卸载", OnClicked: action("uninstall", "卸载")}, HSpacer{}}}}},
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{check(0, "Codex"), check(1, "WorkBuddy"), check(2, "Claude Code"), HSpacer{}}},
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{ComboBox{AssignTo: &arch, Model: labels, CurrentIndex: idx}, PushButton{MinSize: Size{Height: 32, Width: 118}, Text: "安装 / 修复", OnClicked: action("install", "安装或修复", false)}, PushButton{MinSize: Size{Height: 32, Width: 80}, Text: "卸载", OnClicked: action("uninstall", "卸载", false)}, HSpacer{}}},
+					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{PushButton{MinSize: Size{Height: 32}, Text: "安装 / 修复 Claude Desktop", OnClicked: action("install", "安装或修复", true)}, PushButton{MinSize: Size{Height: 32}, Text: "卸载 Desktop", OnClicked: action("uninstall", "卸载", true)}, HSpacer{}}}}},
 				Composite{AssignTo: &permissions, Background: paper, Layout: VBox{Margins: inset, Spacing: 8}, Children: []Widget{
 					section("查询与导出"),
 					Label{Text: "工具权限由智能体客户端管理。", TextColor: walk.RGB(68, 88, 116)},
@@ -264,13 +299,24 @@ func main() {
 							})
 						}
 					})
-				}}, PushButton{MinSize: Size{Height: 32}, Text: "离线手册", OnClicked: func() { open(filepath.Join(base, "使用手册.html")) }}}},
+				}}, PushButton{MinSize: Size{Height: 32}, Text: "离线手册", OnClicked: func() {
+					c.start("正在校验手册", 15, false, func(context.Context) func() {
+						p, err := manual(env.Root)
+						return func() {
+							if err != nil {
+								refresh(err.Error())
+								return
+							}
+							open(p)
+						}
+					})
+				}}}},
 			}}}}}}).Create()
 	if err != nil {
 		if smoke {
 			os.Exit(2)
 		}
-		walk.MsgBox(nil, "管理中心", "界面初始化失败，请检查完整解压包。", walk.MsgBoxIconError)
+		walk.MsgBox(nil, "管理中心", "界面初始化失败，请重新获取管理中心。", walk.MsgBoxIconError)
 		return
 	}
 	status.SetText("正在读取客户端配置…")

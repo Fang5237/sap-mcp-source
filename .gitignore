@@ -25,3 +25,6 @@ __pycache__/
 *.local.json
 mcp.json
 config.toml
+
+/cmd/center/payload/*
+!/cmd/center/payload/README

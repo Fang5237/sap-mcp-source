@@ -63,13 +63,15 @@ env.update(
     APPDATA=home,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
 )
-setup = options.dist / f"SAP-GUI-Stable-v{VERSION}/安装程序.exe"
+center = options.dist.resolve() / f"SAP-GUI-Stable-v{VERSION}/管理中心.exe"
 if buddy:
     cli = next(
         (pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs/WorkBuddy/versions").glob(
             "*/resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs"
-        )
+        ), None
     )
+    if cli is None:
+        parser.error("WorkBuddy CLI unavailable under LOCALAPPDATA/Programs/WorkBuddy/versions. Discovery was not tested.")
     cmd = [
         shutil.which("node"),
         cli,
@@ -83,13 +85,8 @@ if buddy:
         pathlib.Path(home) / ".workbuddy/mcp.json",
         "--strict-mcp-config",
     ]
-sp.run(
-    [setup, "install", "-arch", options.arch, "-clients", options.client],
-    env=env,
-    cwd=home,
-    check=True,
-    stdout=sp.DEVNULL,
-)
+from center_install import install
+install(center,home,options.client,options.arch)
 if buddy:
     cfg = pathlib.Path(home) / ".workbuddy/mcp.json"
     config = json.loads(cfg.read_text(encoding="utf-8-sig"))

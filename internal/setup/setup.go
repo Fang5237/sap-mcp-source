@@ -251,26 +251,63 @@ func (env Environment) Apply(action string, clients []string, source string) (st
 	return env.apply(action, clients, source, transact)
 }
 func (env Environment) apply(action string, clients []string, source string, publishAll func(string, []change) error) (string, error) {
+	return env.run(action, clients, source, publishAll, nil)
+}
+func lockSetup() (func(), error) {
 	name, _ := windows.UTF16PtrFromString("Local\\SAPGUIStable.Setup")
 	h, e := windows.CreateMutex(nil, false, name)
-	if h != 0 {
-		defer windows.CloseHandle(h)
+	if h != 0 && e != nil {
+		windows.CloseHandle(h)
 	}
 	if e != nil {
-		return "", errors.New("安装程序正在运行，请稍后重试")
+		return nil, errors.New("安装程序正在运行，请稍后重试")
 	}
-	snap, e := env.inspect()
+	return func() { windows.CloseHandle(h) }, nil
+}
+func (env Environment) run(action string, clients []string, source string, publishAll func(string, []change) error, job *upgrade) (string, error) {
+	release, e := lockSetup()
 	if e != nil {
 		return "", e
 	}
-	if err := snap.checkAction(context.Background(), action, clients); err != nil {
-		return "", err
+	defer release()
+	if e = env.resume(); e != nil {
+		return "", e
+	}
+	var snap snapshot
+	if job != nil {
+		snap.states, snap.raw, e = env.load()
+		if e != nil {
+			return "", recordError
+		}
+		snap.files = make(map[string][]byte)
+		for _, client := range clients {
+			file, ok := env.Files[client]
+			if !ok {
+				return "", invalid
+			}
+			snap.files[client], e = read(file)
+			if e != nil {
+				return "", e
+			}
+		}
+	} else {
+		snap, e = env.inspect()
+		if e != nil {
+			return "", e
+		}
+		if err := snap.checkAction(context.Background(), action, clients); err != nil {
+			return "", err
+		}
 	}
 	states, raw := snap.states, snap.raw
 	var target string
 	var binary []byte
 	if action == "install" {
-		binary, e = os.ReadFile(source)
+		if job != nil {
+			binary = job.binary
+		} else {
+			binary, e = os.ReadFile(source)
+		}
 		if e != nil {
 			if errors.Is(e, os.ErrNotExist) {
 				return "", fmt.Errorf("安装包缺少服务程序，请重新完整解压 ZIP 后再试: %w", e)
@@ -300,7 +337,12 @@ func (env Environment) apply(action string, clients []string, source string, pub
 		prev := current(entries)
 		switch action {
 		case "install":
-			if prev != target {
+			if job != nil {
+				for _, p := range entries {
+					unused[p] = true
+				}
+				entries = []string{target}
+			} else if prev != target {
 				entries = append(entries, target)
 			}
 		case "rollback":
@@ -321,7 +363,12 @@ func (env Environment) apply(action string, clients []string, source string, pub
 			return "", errors.New("未知安装操作")
 		}
 		before := snap.files[client]
-		after, e := edit(client, before, prev, current(entries))
+		var after []byte
+		if job != nil && action == "install" {
+			after, e = env.migrate(client, before, prev, target, unused, job)
+		} else {
+			after, e = edit(client, before, prev, current(entries))
+		}
 		if e != nil {
 			return "", fmt.Errorf("%s: %w", client, e)
 		}
@@ -350,6 +397,9 @@ func (env Environment) apply(action string, clients []string, source string, pub
 	if !bytes.Equal(encoded, raw) {
 		changes = append(changes, change{"state", filepath.Join(env.Root, "state.json"), raw, encoded})
 	}
+	if job != nil {
+		publishAll = func(_ string, changes []change) error { return env.commitUpgrade(changes, target, clients, job) }
+	}
 	if e := publishAll(env.Root, changes); e != nil {
 		return "", e
 	}
@@ -359,10 +409,19 @@ func (env Environment) apply(action string, clients []string, source string, pub
 		}
 	}
 	for p := range unused {
+		if job != nil && !env.disposable(p) {
+			if exists(p) {
+				job.warn("旧程序仍被引用或无法确认归属，已保留。")
+			}
+			continue
+		}
 		if env.pathValid(p) {
 			if err := os.Remove(p); err == nil {
 				os.Remove(filepath.Dir(p))
 			} else if !os.IsNotExist(err) {
+				if job != nil {
+					job.warn("旧程序正在使用或无法删除，已保留。")
+				}
 				fmt.Fprintln(os.Stderr, "旧版本正在使用，配置已更新，文件暂时保留。")
 			}
 		}

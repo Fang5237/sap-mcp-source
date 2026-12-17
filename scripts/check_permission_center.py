@@ -26,7 +26,7 @@ if not __debug__:
     raise RuntimeError("Run without -O")
 release = args.release.resolve()
 executable = (args.exe or release / "管理中心.exe").resolve()
-assert executable.is_file() and (release / "安装程序.exe").is_file()
+assert executable.is_file()
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
 
@@ -144,10 +144,11 @@ def restore(editor):
     wait(lambda: any("已恢复上一次权限配置" in text(h) for h in textedit(editor)))
 
 
-with tempfile.TemporaryDirectory(prefix="sap-permissions-", dir=ROOT / "build") as temp:
+with tempfile.TemporaryDirectory(prefix="sap-client-", dir=ROOT / "build") as temp:
     profile = Path(temp)
     env = dict(os.environ, USERPROFILE=temp, HOME=temp, LOCALAPPDATA=temp, APPDATA=temp, CODEX_HOME=str(profile / "codex"), CLAUDE_CONFIG_DIR=str(profile / "claude"))
-    subprocess.run([release / "安装程序.exe", "install", "-clients", "all", "-arch", "amd64"], env=env, check=True, stdout=subprocess.DEVNULL)
+    from center_install import install
+    install(executable,profile,"all","amd64",split=True)
     files = {"workbuddy": profile / ".workbuddy/settings.json", "claude": profile / "claude/settings.json", "codex": profile / "codex/config.toml"}
     for client in ("workbuddy", "claude"):
         files[client].write_text(json.dumps({"unrelated": 73, "permissions": {"allow": ["mcp__other__read"]}}), encoding="utf8")

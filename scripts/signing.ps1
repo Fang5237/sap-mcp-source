@@ -1,4 +1,4 @@
-﻿function Get-ReleaseCertificate {
+function Get-ReleaseCertificate {
     param([Parameter(Mandatory)][string]$Thumbprint)
     if ($Thumbprint -notmatch '\A[0-9a-fA-F]{40}\z') {
         throw 'Expected a 40-character certificate thumbprint'
@@ -43,7 +43,8 @@ function Invoke-ReleaseSigning {
 }
 
 function Update-SignedReleaseNotes {
-    param([string]$Release)
+    param([string]$Release,[switch]$Bundle)
+    $signedNotice=if ($Bundle) {'管理中心和双架构服务已签名，请核对发布者'} else {'包内四个程序已签名，请核对发布者'}
     $notices = @{
         '第一次使用请看这里.html' = '当前试用包未签名'
         '使用手册.html' = '本包未签名'
@@ -53,6 +54,6 @@ function Update-SignedReleaseNotes {
         $path = Join-Path $Release $name
         $text = [IO.File]::ReadAllText($path)
         if (!$text.Contains($notices[$name])) { throw "Missing signing notice in $name" }
-        [IO.File]::WriteAllText($path, $text.Replace($notices[$name], '包内四个程序已签名，请核对发布者'), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($path, $text.Replace($notices[$name], $signedNotice), [Text.UTF8Encoding]::new($false))
     }
 }

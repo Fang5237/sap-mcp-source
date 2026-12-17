@@ -2,6 +2,7 @@
 
 from release_version import VERSION, distribution_parser
 import zipfile
+import shutil
 import ctypes
 import json
 import tomllib
@@ -108,7 +109,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     state = home / "SAPGUIStable/state.json"
     config = home / "config.toml"
     peers = (home / ".workbuddy/mcp.json", home / ".claude.json")
-    clients = ("Codex", "WorkBuddy", "Claude")
+    clients = ("Codex", "WorkBuddy", "Claude Code")
     combo = next(h for h in controls if gui.GetClassName(h).lower() == "combobox")
     detected = gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
     assert detected in (0, 1, 2)
@@ -192,14 +193,6 @@ def check_first_install(main, controls, click, edit_text, home, release):
     select(["Codex"], 1)
     answer("安装 / 修复", "386", False)
     assert not state.exists() and not config.exists()
-    source = release / "bin/windows-386/sap-gui-stable.exe"
-    assert source.is_relative_to(home)
-    program = source.read_bytes()
-    source.unlink()
-    answer("安装 / 修复", "386")
-    expect("重新完整解压")
-    assert not state.exists() and not config.exists()
-    source.write_bytes(program)
     # Hold the same session-wide setup mutex without starting a second installer.
     mutex = win32event.CreateMutex(None, False, r"Local\SAPGUIStable.Setup")
     try:
@@ -212,42 +205,25 @@ def check_first_install(main, controls, click, edit_text, home, release):
         mutex.Close()
     print("PASS concurrent installation refused before writes")
     answer("安装 / 修复", "386")
-    expect("45 项工具")
+    expect("45 项工具验证通过")
     first = installed_program()
-    assert first.read_bytes() == program
     saved = state.read_bytes()
-    saved_config = config.read_bytes()
-    try:
-        for broken in (None, b"", b"{"):
-            if broken is None:
-                state.unlink()
-            else:
-                state.write_bytes(broken)
-            click("本机自检")
-            expect("保留配置并联系 IT")
-            for action in ("安装 / 修复", "回退上一版", "卸载"):
-                click(action)
-                expect("维护已停止")
-                assert "安装 / 修复" not in edit_text(status)
-                assert config.read_bytes() == saved_config
-                assert (state.read_bytes() if state.exists() else None) == broken
-                assert first.read_bytes() == program
-                click("本机自检")
-                wait_for(lambda: "维护已停止" not in edit_text(status))
-                expect("未检查" if broken is None else "安装记录异常")
-    finally:
-        state.write_bytes(saved)
-    print("PASS missing, empty and corrupt state prevent maintenance")
-    click("回退上一版")
-    expect("没有上一版本")
-    select(["Codex"], 2)
-    answer("安装 / 修复", "amd64")
-    expect("45 项工具")
-    second = installed_program()
-    assert first != second and first.exists()
-    answer("回退上一版", "新版保护")
-    expect("回退完成")
-    assert installed_program() == first and not second.exists()
+    for bad in (b"", b"{"):
+        state.write_bytes(bad)
+        answer("安装 / 修复", "386")
+        expect("未通过检查")
+        assert state.read_bytes()==bad and first.exists()
+    state.unlink()
+    answer("安装 / 修复", "386")
+    expect("45 项工具验证通过")
+    assert state.read_bytes()==saved and installed_program()==first
+    select(["Codex"],2)
+    answer("安装 / 修复","amd64")
+    expect("45 项工具验证通过")
+    second=installed_program()
+    assert first!=second and not first.exists()
+    assert len(json.loads(state.read_bytes())["codex"])==1
+    first=second
     sample = home / "示例导出.xlsx"
     sample.write_bytes(b"local export sentinel")
     answer("卸载", "保留本地导出", False)
@@ -258,7 +234,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     assert sample.read_bytes() == b"local export sentinel"
     assert not tomllib.loads(config.read_text("utf8")).get("mcp_servers")
     print(
-        "PASS clean manager install, missing source, cancel, upgrade, rollback and uninstall"
+        "PASS clean manager install, missing state, cancel, upgrade, cleanup and uninstall"
     )
     select(clients, 2)
     before = (state.read_bytes(), config.read_bytes())
@@ -278,6 +254,7 @@ def check_first_install(main, controls, click, edit_text, home, release):
     answer("安装 / 修复", "codex、workbuddy、claude")
     expect("45 项工具")
     assert all(p.is_file() for p in peers)
+    click("本机自检")
     expect("Codex、WorkBuddy、Claude Code 配置和程序完整。MCP 本机握手通过")
     expect("本机自检无法确认客户端已连接")
     command = json.loads(state.read_bytes())["workbuddy"][-1]
@@ -307,6 +284,8 @@ def check_first_install(main, controls, click, edit_text, home, release):
     assert peers[0].read_bytes() == missing_bytes
     assert [p.read_bytes() for p in (config, peers[1], state)] == untouched
     answer("安装 / 修复", "workbuddy")
+    expect("45 项工具验证通过")
+    click("本机自检")
     expect("WorkBuddy 配置和程序完整。MCP 本机握手通过")
     assert json.loads(peers[0].read_bytes()) == json.loads(original)
     assert [p.read_bytes() for p in (config, peers[1], state)] == untouched
@@ -421,13 +400,13 @@ def check_navigation(main, controls):
         and gui.IsWindowEnabled(h)
         and gui.GetWindowLong(h, win32con.GWL_STYLE) & win32con.WS_TABSTOP
     }
-    assert len(expected) == 16, len(expected)
+    assert len(expected) == 17, len(expected)
     assert {
         "Codex",
         "WorkBuddy",
-        "Claude",
+        "Claude Code",
         "安装 / 修复",
-        "回退上一版",
+        "安装 / 修复 Claude Desktop", "卸载 Desktop",
         "卸载",
         "智能体权限设置",
         "选择导出位置",
@@ -551,12 +530,12 @@ def snapshot(hwnd, name):
 
 
 (root / "build").mkdir(exist_ok=True)
-with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
+with tempfile.TemporaryDirectory(prefix="sap-client-", dir=root / "build") as d:
     if not options.dev:
-        archive_path = pathlib.Path(str(release) + ".zip")
-        release = pathlib.Path(d) / "解压 测试"
-        with zipfile.ZipFile(archive_path) as z:
-            z.extractall(release)
+        source = release / "管理中心.exe"
+        release = pathlib.Path(d) / "单文件 测试"
+        release.mkdir()
+        shutil.copy2(source,release)
     env = dict(
         os.environ,
         USERPROFILE=d,
@@ -568,13 +547,8 @@ with tempfile.TemporaryDirectory(prefix="sap-window-", dir=root / "build") as d:
     )
     (root / "build").mkdir(exist_ok=True)
     if options.dev:
-        subprocess.run(
-            [release / "安装程序.exe", "install", "-clients", "all", "-arch", "amd64"],
-            env=env,
-            cwd=d,
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
+        from center_install import install
+        install(release / '管理中心.exe',d,'all','amd64')
     else:
         (pathlib.Path(d) / "SAPGUIStable").mkdir()
     (pathlib.Path(d) / "SAPGUIStable/export-dir").write_text(d, encoding="utf8")

@@ -8,6 +8,15 @@ $ErrorActionPreference = 'Stop'
 $version = & python (Join-Path $PSScriptRoot 'release_version.py')
 if ($LASTEXITCODE -or !$version) { throw 'Cannot read release version' }
 $folder = (Resolve-Path -LiteralPath (Join-Path $Dist "SAP-GUI-Stable-v$version")).Path
+$center=Join-Path $folder '管理中心.exe'
+if (!(Test-Path -LiteralPath "$folder.zip")) {
+    if (@(Get-ChildItem -LiteralPath $folder -Force).Count -ne 1) {throw 'Unexpected release content'}
+    Assert-ReleaseSignature (Get-AuthenticodeSignature -LiteralPath $center) $Thumbprint $false $center
+    & python -X utf8 (Join-Path $PSScriptRoot 'check_bundle.py') $center
+    if ($LASTEXITCODE) {throw 'Bundle check failed'}
+    Get-FileHash -LiteralPath $center
+    return
+}
 $zip = "$folder.zip"
 if ($LocalPilot) {
     # Windows cannot establish trust for local trials. Check the PE signatures

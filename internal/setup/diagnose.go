@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,20 +17,35 @@ import (
 	"time"
 )
 
-func (env Environment) Summary() string { return env.SummaryContext(context.Background()) }
-func (env Environment) SummaryContext(ctx context.Context) string {
+func (env Environment) Summary() string                           { return env.SummaryContext(context.Background()) }
+func (env Environment) SummaryContext(ctx context.Context) string { return env.summary(ctx, false) }
+func (env Environment) CenterSummary(ctx context.Context) string  { return env.summary(ctx, true) }
+func (env Environment) summary(ctx context.Context, center bool) string {
 	snap, e := env.inspectContext(ctx)
 	if e != nil {
 		return e.Error()
 	}
 	found := env.Detected()
 	var lines []string
-	for _, n := range Clients {
+	for _, n := range env.clients() {
 		state := "未检测到"
 		if slices.Contains(found, n) {
 			state = "已检测，尚未配置"
 		}
 		if issue := snap.issues[n]; issue != nil {
+			if center {
+				b, err := read(env.Files[n])
+				if err != nil {
+					lines = append(lines, n+" 配置不可读，请核对访问权限。")
+					continue
+				}
+				if _, _, err = decodeServers(n, bytes.TrimPrefix(b, []byte{239, 187, 191})); err != nil {
+					lines = append(lines, n+" 配置格式异常或存在重复项，已保留。请联系 IT。")
+					continue
+				}
+				lines = append(lines, n+" 配置与安装记录不一致或程序异常。退出客户端后可安装 / 修复。")
+				continue
+			}
 			if n == "workbuddy" && snap.removedWorkBuddy() {
 				lines = append(lines, restoreWorkBuddy)
 				continue
@@ -74,7 +90,7 @@ func (env Environment) checkClients(ctx context.Context, names []string, live bo
 		if ctx.Err() != nil {
 			return "检测已取消。"
 		}
-		label := map[string]string{"codex": "Codex", "workbuddy": "WorkBuddy", "claude": "Claude Code"}[name]
+		label := map[string]string{"codex": "Codex", "workbuddy": "WorkBuddy", "claude": "Claude Code", DesktopClient: "Claude Desktop"}[name]
 		path := current(snap.states[name])
 		if issue := snap.issues[name]; issue != nil {
 			if name == "workbuddy" && snap.removedWorkBuddy() {
@@ -124,6 +140,12 @@ func (env Environment) checkClients(ctx context.Context, names []string, live bo
 	return strings.Join(lines, "\r\n")
 }
 func Probe(ctx context.Context, path string, live bool) (string, error) {
+	return probeService(ctx, path, live, false)
+}
+func verifyService(ctx context.Context, path string, live bool) (string, error) {
+	return probeService(ctx, path, live, true)
+}
+func probeService(ctx context.Context, path string, live, strict bool) (string, error) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -138,6 +160,12 @@ func Probe(ctx context.Context, path string, live bool) (string, error) {
 		return "", fmt.Errorf("启动失败，请核对位数及程序文件")
 	}
 	defer s.Close()
+	if strict {
+		info := s.InitializeResult().ServerInfo
+		if info == nil || info.Name != sap.Name || info.Version != sap.Version || len(sap.Tools()) != 45 {
+			return "", fmt.Errorf("内置服务名称、版本或工具数量不匹配")
+		}
+	}
 	list, e := s.ListTools(initCtx, nil)
 	if e != nil {
 		return "", fmt.Errorf("无法获取工具清单")

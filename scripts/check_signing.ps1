@@ -1,4 +1,4 @@
-﻿# No certificate, external timestamp request or executable is used by this test.
+# No certificate, external timestamp request or executable is used by this test.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'signing.ps1')
 function Assert-RejectedBuild([scriptblock]$Action, [string]$Expected) {
@@ -68,6 +68,20 @@ New-Item -ItemType Directory -Path $sandbox | Out-Null
 Push-Location $root
 try {
     $release = Join-Path $sandbox '模拟测试'
+    $case='success'
+    $counts=@{signed=0;verified=0}
+    $staging=Join-Path $sandbox 'bundle'
+    New-Item -ItemType Directory -Path $staging | Out-Null
+    $artifacts=foreach($name in 'windows-386.exe','windows-amd64.exe','管理中心.exe'){
+        $path=Join-Path $staging $name
+        [IO.File]::WriteAllText($path,'fixture')
+        $path
+    }
+    Invoke-ReleaseSigning $artifacts[0..1] $fakeCert $server
+    & (Join-Path $PSScriptRoot 'package.ps1') -Release $staging -Certificate $fakeCert -Bundle
+    Invoke-ReleaseSigning @($artifacts[2]) $fakeCert $server
+    if ($counts.signed -ne 3 -or $counts.verified -ne 3 -or !(Get-Content -Raw -LiteralPath (Join-Path $staging '使用手册.html')).Contains('双架构服务已签名')) {throw 'Bundle signing failed'}
+    Write-Output 'PASS simulated service pair and standalone center signing'
     $zip = $release+'.zip'
     $package = Join-Path $PSScriptRoot 'package.ps1'
     foreach ($case in 'sign','wrong','timestamp','catalog','archive','success') {

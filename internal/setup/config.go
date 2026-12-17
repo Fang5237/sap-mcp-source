@@ -139,6 +139,9 @@ func removeCodexServer(s string, marker int) string {
 		markerEnd++
 	}
 	s = s[:marker] + s[markerEnd:]
+	return removeNamedTables(s, map[string]bool{sap.Name: true})
+}
+func removeNamedTables(s string, names map[string]bool) string {
 	type span struct{ start, end int }
 	var ranges []span
 	var parser unstable.Parser
@@ -162,13 +165,22 @@ func removeCodexServer(s string, marker int) string {
 		if own {
 			ranges = append(ranges, span{start, next})
 		}
-		start, own = next, len(keys) >= 2 && keys[0] == "mcp_servers" && keys[1] == sap.Name
+		start, own = next, len(keys) >= 2 && keys[0] == "mcp_servers" && names[keys[1]]
 	}
 	if own {
 		ranges = append(ranges, span{start, len(s)})
 	}
 	for i := len(ranges) - 1; i >= 0; i-- {
 		r := ranges[i]
+		// Keep standalone comments introducing the next section or ending the file.
+		for r.end > r.start {
+			line := strings.LastIndex(strings.TrimSuffix(s[:r.end], "\n"), "\n") + 1
+			value := strings.TrimSpace(s[line:r.end])
+			if value == end || (value != "" && !strings.HasPrefix(value, "#")) {
+				break
+			}
+			r.end = line
+		}
 		s = s[:r.start] + s[r.end:]
 	}
 	return s

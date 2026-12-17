@@ -1,9 +1,9 @@
-﻿param([Parameter(Mandatory)][string]$Release, $Certificate, [string]$TimestampServer)
+param([Parameter(Mandatory)][string]$Release, $Certificate, [string]$TimestampServer,[switch]$Bundle)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $utf8=[Text.UTF8Encoding]::new($false)
 $files=@('管理中心.exe','安装程序.exe','bin/windows-386/sap-gui-stable.exe','bin/windows-amd64/sap-gui-stable.exe')
-if ($Certificate) {
+if ($Certificate -and !$Bundle) {
     . (Join-Path $PSScriptRoot 'signing.ps1')
     $paths = foreach ($name in $files) { Join-Path $Release $name }
     Invoke-ReleaseSigning $paths $Certificate $TimestampServer
@@ -12,10 +12,11 @@ $docNames=[string[]](Get-ChildItem (Join-Path $root 'docs') -File | Where-Object
 [Array]::Sort($docNames,[StringComparer]::Ordinal)
 foreach($docName in $docNames){
     $doc=Get-Item -LiteralPath (Join-Path $root "docs/$docName")
+    if ($Bundle -and $docName -eq "管理中心.png") {continue}
     Copy-Item -LiteralPath $doc.FullName -Destination $Release -Force
     $files+=$doc.Name
 }
-if ($Certificate) { Update-SignedReleaseNotes $Release }
+if ($Certificate) { Update-SignedReleaseNotes $Release -Bundle:$Bundle }
 $modules=go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/setup ./cmd/sap-gui-stable ./cmd/center
 if($LASTEXITCODE){throw 'Cannot enumerate Go dependencies'}
 $modules+=('Go runtime|'+(go env GOROOT))
@@ -31,6 +32,7 @@ $licenses=foreach($line in $orderedModules){
     foreach($noticePath in $noticePaths){$label; [IO.File]::ReadAllText($noticePath); ''}
 }
 [IO.File]::WriteAllLines((Join-Path $Release 'THIRD-PARTY.txt'),[string[]]$licenses,$utf8)
+if ($Bundle) {return}
 $files+='THIRD-PARTY.txt'
 $lines=foreach($name in $files){
     (Get-FileHash -LiteralPath (Join-Path $Release $name) -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name
