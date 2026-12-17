@@ -8,7 +8,6 @@ import subprocess
 import tempfile
 import tomllib
 import urllib.request
-from center_install import install
 from check_online import CLIENTS, isolated, invoke, probe, VERSION
 from stage_site import BASE, PAGES
 
@@ -35,6 +34,8 @@ def fetch(url, reference):
 
 
 def main():
+    from center_install import install
+
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "staged",

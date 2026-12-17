@@ -141,18 +141,16 @@ class ReleaseTests(unittest.TestCase):
                 self.run_release()
         self.gh.assert_not_called()
 
-    def test_duplicate_version_rejected_before_build(self):
+    def test_direct_publish_rejected_before_build(self):
         with (
             patch.object(p.sys, "argv", ["publish.py", p.VERSION]),
-            patch.object(p, "verified_manifest", return_value={"version": p.VERSION}),
             patch.object(p.tempfile, "mkdtemp") as create,
             patch.object(p.sys, "stderr", io.StringIO()),
         ):
-            self.latest = p.TAG
             with self.assertRaises(SystemExit) as error:
                 p.main()
             self.assertEqual(error.exception.code, 2)
-            self.assertIn("Publish a new version only", p.sys.stderr.getvalue())
+            self.assertIn("Direct publication disabled", p.sys.stderr.getvalue())
             create.assert_not_called()
             self.gh.assert_not_called()
 

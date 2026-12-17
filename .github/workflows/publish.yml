@@ -1,0 +1,69 @@
+name: Approved Windows release
+run-name: Publish v${{ inputs.version }} from ${{ github.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+        description: Exact new version without v
+      url:
+        required: true
+        type: string
+        description: Public HTTPS candidate ZIP URL without credentials
+      sha256:
+        required: true
+        type: string
+        description: Lowercase SHA-256 from offline signing
+permissions:
+  contents: read
+concurrency:
+  group: sap-mcp-production
+  cancel-in-progress: false
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  CANDIDATE_SHA256: ${{ inputs.sha256 }}
+jobs:
+  verify:
+    if: github.repository == 'Fang5237/sap-mcp-source' && github.ref == 'refs/heads/main' && github.actor == 'Fang5237'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run offline checks
+        run: |
+          /usr/bin/python3 scripts/check_publish.py
+          /usr/bin/python3 scripts/check_candidate.py
+      - name: Verify signatures, commit, hashes and current distribution
+        env:
+          CANDIDATE_URL: ${{ inputs.url }}
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 scripts/candidate.py download
+  publish:
+    needs: verify
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recheck identical candidate on a fresh runner
+        env:
+          CANDIDATE_URL: ${{ inputs.url }}
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 scripts/candidate.py download
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.PUBLISHER_APP_PRIVATE_KEY }}
+          owner: Fang5237
+          repositories: sap-mcp
+          permission-contents: write
+      - name: Reverify locally, publish and check public bytes
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: /usr/bin/python3 scripts/candidate.py publish

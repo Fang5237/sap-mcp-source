@@ -14,7 +14,7 @@ import time
 
 from check_public_release import SITE, fetch
 from release_version import VERSION
-from stage_site import ROOT, BASE, PAGES, digest, stage, verified_manifest
+from stage_site import ROOT, BASE, PAGES, digest
 
 REPO = "Fang5237/sap-mcp"
 TAG = "v" + VERSION
@@ -214,19 +214,7 @@ def main():
     if not notes.read_text(encoding="utf-8-sig").strip():
         parser.error("Empty release notes")
     if not args.dry_run:
-        sha, old = snapshot()
-        stable = verified_manifest(
-            base64.b64decode(old["latest.json"], validate=True),
-            base64.b64decode(old["latest.json.sig"], validate=True),
-        )["version"]
-        if api("releases/latest")["tag_name"] != "v" + stable:
-            parser.error(
-                "Latest release differs from Pages, reconcile before publishing"
-            )
-        if tuple(map(int, VERSION.split("."))) <= tuple(
-            map(int, stable.split("."))
-        ) or api("git/matching-refs/tags/" + TAG):
-            parser.error("Publish a new version only")
+        parser.error("Direct publication disabled. Use --dry-run and the reviewed workflow")
     (ROOT / "build").mkdir(exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=ROOT / "build", prefix="publish-" + TAG + "-"))
     print("Private release workspace:", work, flush=True)
@@ -260,27 +248,7 @@ def main():
         env=env,
         check=True,
     )
-    if args.dry_run:
-        print("PASS dry run. No official signing or upload.")
-        return
-    subprocess.run(
-        [
-            *python,
-            "scripts/release_manifest.py",
-            "--exe",
-            center,
-            "--notes",
-            notes,
-            "--out",
-            "signed",
-        ],
-        cwd=work,
-        check=True,
-    )
-    stage(
-        center, bundle / "SAP-MCP-Setup.exe", notices, work / "public", work / "signed"
-    )
-    publish(work / "public", sha, old)
+    print("PASS dry run. No official signing or upload.")
 
 
 if __name__ == "__main__":
