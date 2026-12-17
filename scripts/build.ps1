@@ -73,7 +73,7 @@ try {
         $hashes[$item.Name]=(Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant()
         Copy-Item -LiteralPath $item.FullName -Destination $payload -Force
     }
-    [IO.File]::WriteAllText((Join-Path $payload 'index.json'),(@{Version=$version;Files=$hashes}|ConvertTo-Json))
+    [IO.File]::WriteAllText((Join-Path $payload 'index.json'),([ordered]@{Version=$version;Files=$hashes}|ConvertTo-Json))
     if ($Baseline) { $env:SAP_TEST_BASELINE=(Resolve-Path -LiteralPath $Baseline).Path }
     if(-not $SkipTests){
         foreach($exe in $services){Invoke-CheckedGo run ./cmd/probe $exe}
