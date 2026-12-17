@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "2.0.4"
+const Version = "2.0.5"
 const Name = "sap-gui-stable"
 
 type Result = map[string]any

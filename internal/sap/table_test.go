@@ -37,6 +37,7 @@ func collectionOf(items ...any) node {
 
 type fixture struct {
 	columnOrder                                   []any
+	titles, cells                                 map[string]string
 	values                                        map[int]string
 	formula                                       bool
 	rows, height, top, generation, scrolls, reads int
@@ -108,6 +109,13 @@ func (f *fixture) grid() node {
 			}
 			return collectionOf("MATNR", "CHECK"), nil
 		case "GetDisplayedColumnTitle":
+			if f.titles != nil {
+				title, ok := f.titles[a[0].(string)]
+				if !ok {
+					return nil, ole.NewError(0x80020009)
+				}
+				return title, nil
+			}
 			return "中文", nil
 		case "GetCell":
 			r, c := a[0].(int), a[1].(int)
@@ -138,6 +146,9 @@ func (f *fixture) grid() node {
 			f.reads++
 			if f.formula && row == 2 {
 				return "=1+1", nil
+			}
+			if f.cells != nil {
+				return f.cells[a[1].(string)], nil
 			}
 			if a[1] == "CHECK" {
 				return "", nil

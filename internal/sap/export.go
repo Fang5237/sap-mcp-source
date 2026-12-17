@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/sys/windows"
+	"golang.org/x/text/width"
 	"hash"
 	"maps"
 	"os"
@@ -44,6 +45,7 @@ type exportJob struct {
 	started                time.Time
 	session                string
 	metadata               []Result
+	headers                []string
 	filename, failureCode  string
 	id, state, dir, screen string
 	args                   args
@@ -147,6 +149,40 @@ func (c *controller) startExport(a args) Result {
 	return c.jobStatus(j.id, false)
 }
 
+// Display titles may repeat. Only the technical keys identify data columns.
+func exportHeaders(keys []string, meta []Result) []string {
+	labels := slices.Clone(keys)
+	for i, key := range keys {
+		if i >= len(meta) || meta[i]["name"] != key {
+			continue
+		}
+		title, _ := meta[i]["title"].(string)
+		if strings.TrimSpace(title) != "" && !exceedsCellLimit(title) {
+			labels[i] = title
+		}
+	}
+	return labels
+}
+
+func headerWidth(title string) int {
+	longest, line := 0, 0
+	for _, r := range title {
+		if r == '\n' || r == '\r' {
+			longest, line = max(longest, line), 0
+			continue
+		}
+		line++
+		switch width.LookupRune(r).Kind() {
+		case width.EastAsianWide, width.EastAsianFullwidth:
+			line++
+		}
+		if line >= 45 {
+			return 48
+		}
+	}
+	return max(18, max(longest, line)+3)
+}
+
 func (j *exportJob) newSheet() bool {
 	name := fmt.Sprintf("Sheet%d", j.rows/sheetRows+1)
 	if j.stream != nil {
@@ -157,7 +193,10 @@ func (j *exportJob) newSheet() bool {
 			return false
 		}
 	}
-	cols := j.args.columns
+	if j.headers == nil {
+		j.headers = exportHeaders(j.args.columns, j.metadata)
+	}
+	cols := j.headers
 	last, err := excelize.CoordinatesToCellName(len(cols), min(sheetRows, j.limit-j.rows)+1)
 	if err != nil || (j.limit > j.rows && j.book.AutoFilter(name, "A1:"+last, nil) != nil) {
 		return false
@@ -169,17 +208,21 @@ func (j *exportJob) newSheet() bool {
 	header := make([]any, len(cols))
 	// Setting each column separately repeatedly rebuilds Excelize's column list.
 	first := 1
-	width := func(k string) int { return min(48, max(18, len(k)+3)) }
+	w := headerWidth(cols[0])
 	for i, k := range cols {
 		if exceedsCellLimit(k) {
 			return false
 		}
 		header[i] = k
-		if i+1 == len(cols) || width(k) != width(cols[i+1]) {
-			if j.stream.SetColWidth(first, i+1, float64(width(k))) != nil {
+		next := 0
+		if i+1 < len(cols) {
+			next = headerWidth(cols[i+1])
+		}
+		if w != next {
+			if j.stream.SetColWidth(first, i+1, float64(w)) != nil {
 				return false
 			}
-			first = i + 2
+			first, w = i+2, next
 		}
 	}
 	return j.stream.SetRow("A1", header) == nil

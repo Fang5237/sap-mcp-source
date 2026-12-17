@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from release_version import VERSION
 
 
 class ManualLinks(HTMLParser):
@@ -70,7 +71,32 @@ def check(source):
         baseline = os.getenv('SAP_TEST_BASELINE')
         if baseline:
             verify_previous(exe,Path(baseline),root,install)
+        previous_center = os.getenv('SAP_TEST_PREVIOUS_CENTER')
+        if previous_center:
+            verify_center_upgrade(exe, Path(previous_center), root, install)
         print('PASS standalone payload, manual and UI')
+
+
+def verify_center_upgrade(exe, previous, root, install):
+    old_dir = root / 'previous-center'
+    old_dir.mkdir()
+    old_exe = shutil.copy2(previous, old_dir / '管理中心.exe')
+    if hashlib.sha256(old_exe.read_bytes()).hexdigest() != '2f9e88c69ce385df455d1d9c496ec64e8517024152e7aa556725b0c6af07aec2':
+        raise ValueError('Expected original 2.0.4 center')
+    with tempfile.TemporaryDirectory(prefix='sap-client-') as profile:
+        home = Path(profile)
+        state = home / 'SAPGUIStable/state.json'
+        config = home / '.workbuddy/mcp.json'
+        for center, version in ((old_exe, '2.0.4'), (exe, VERSION)):
+            install(center, profile, 'workbuddy', 'amd64')
+            program, = json.loads(state.read_bytes())['workbuddy']
+            path = Path(program)
+            assert path.is_relative_to(home) and path.is_file() and path.parent.name.startswith(version + '-')
+            assert json.loads(config.read_bytes())['mcpServers']['sap-gui-stable']['command'] == program
+            if center == old_exe:
+                old = path
+        assert not old.exists()
+        print(f'PASS actual V2.0.4 center to V{VERSION} and old executable cleanup')
 
 
 def verify_previous(exe,baseline,root,install):
@@ -93,7 +119,7 @@ def verify_previous(exe,baseline,root,install):
         install(exe,profile,'workbuddy','amd64')
         new, = json.loads(state.read_bytes())['workbuddy']
         assert Path(new).is_file() and not old.exists()
-        print('PASS actual V2.0.3 setup to standalone V2.0.4 and old executable cleanup')
+        print(f'PASS actual V2.0.3 setup to standalone V{VERSION} and old executable cleanup')
 
 
 if __name__ == '__main__':

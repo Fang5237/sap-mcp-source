@@ -51,6 +51,7 @@ func exportSamples(t *testing.T, classic bool, samples []string) (*controller, s
 func TestExportMixedWidths(t *testing.T) {
 	c, g, dir := sampleController(t)
 	g.rows = 1
+	g.titles = map[string]string{} // Missing titles use the technical key for width.
 	g.columnOrder = []any{"A", "B", strings.Repeat("C", 20), strings.Repeat("D", 50), "E", "F"}
 	if r := c.secure(Request{"sap_export_excel", []byte(`{"table_id":"grid"}`)}); r["state"] != "running" {
 		t.Fatal(r)
@@ -74,6 +75,7 @@ func TestExportWidth(t *testing.T) {
 			c, g, dir := sampleController(t)
 			g.rows = 1
 			g.columnOrder = make([]any, width)
+			g.titles = map[string]string{} // Exercise fallback through XFD.
 			for i := range g.columnOrder {
 				g.columnOrder[i] = fmt.Sprintf("COL%d", i+1)
 			}

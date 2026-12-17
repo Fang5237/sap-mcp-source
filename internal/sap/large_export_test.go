@@ -50,7 +50,11 @@ func TestLargeWorkbook(t *testing.T) {
 				}
 				t.Logf("export=%v sampled heap=%.2f MiB", time.Since(start), float64(peak)/(1<<20))
 				if total > sheetRows {
-					checkWithOpenpyxl(t, filepath.Join(dir, c.job.filename), g.values)
+					first := "中文"
+					if classic {
+						first = "物料"
+					}
+					checkWithOpenpyxl(t, filepath.Join(dir, c.job.filename), map[string]any{"header": first, "values": g.values})
 				}
 				f, e := excelize.OpenFile(filepath.Join(dir, c.job.id+".xlsx"))
 				if e != nil {
@@ -72,12 +76,9 @@ func TestLargeWorkbook(t *testing.T) {
 						t.Fatal("missing header")
 					}
 					h, err := it.Columns()
-					first, second := "MATNR", "CHECK"
+					first, second := "中文", "中文"
 					if classic {
-						second = "MATNR__2"
-						if total == 0 {
-							first, second = "col_0", "col_1"
-						}
+						first, second = "物料", "勾选"
 					}
 					if err != nil || len(h) != 2 || h[0] != first || h[1] != second {
 						t.Fatal(h, err)

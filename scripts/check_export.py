@@ -33,9 +33,10 @@ def check_excel(path, expected):
             if isinstance(expected, int):
                 checks = [(1, "XFD1", "COL16384"), (1, "XFD2", "000000")]
             elif isinstance(expected, dict):
+                title, expected = expected["header"], expected["values"]
                 checks = [(1, "A1048575", expected["1048573"]),
                           (1, "A1048576", expected["1048574"]),
-                          (2, "A1", "MATNR"), (2, "A2", expected["1048575"]),
+                          (2, "A1", title), (2, "A2", expected["1048575"]),
                           (2, "A3", expected["1048576"])]
             else:
                 checks = [(1, f"A{i}", v) for i, v in enumerate(expected, 2)]
@@ -57,6 +58,15 @@ def main():
     expected = json.load(sys.stdin.buffer)
     book = load_workbook(sys.argv[1], read_only=True, data_only=False)
     try:
+        if isinstance(expected, dict) and "rows" in expected:
+            sheet = book["Sheet1"]
+            sheet.reset_dimensions()
+            rows = list(sheet.iter_rows())
+            if [[cell.value for cell in row] for row in rows] != expected["rows"]:
+                raise ValueError("header or data mismatch")
+            if any(cell.data_type != "s" for row in rows for cell in row):
+                raise ValueError("expected literal strings, including formula-like headers")
+            return
         split = isinstance(expected, dict)
         if book.sheetnames != (["Sheet1", "Sheet2"] if split else ["Sheet1"]):
             raise ValueError("unexpected sheet names")
@@ -70,8 +80,9 @@ def main():
                 if name.value != f"COL{i}" or cell.value != "000000" or cell.data_type != "s":
                     raise ValueError(f"column {i} mismatch")
         elif split:
+            title, expected = expected["header"], expected["values"]
             check(book["Sheet1"], 1048575, [expected[str(i)] for i in (1048573, 1048574)])
-            check(book["Sheet2"], 1, ["MATNR", expected["1048575"], expected["1048576"]])
+            check(book["Sheet2"], 1, [title, expected["1048575"], expected["1048576"]])
         else:
             check(book["Sheet1"], 2, expected)
     finally:
